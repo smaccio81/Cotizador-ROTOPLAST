@@ -6,6 +6,7 @@
 <title>Cotizador Simple Clima v4</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="esquema-render.js?v=1"></script>
 <style>
 :root{
   --v:#5188B8;--n:#2A4763;--go:#33557A;--gc:#F4F7FA;
@@ -1704,10 +1705,73 @@ async function _cloudSave(id, snap){
     const all=_getBudgets_local(); all[id]=snap; _saveBudgets_local(all);
     return;
   }
-  // Strip esqUrls antes de subir a Firestore, guardalas localmente
-  _saveLocalImgs(id, snap.state?.esqUrls||[]);
-  const cloudSnap={...snap, state:{...snap.state, esqUrls:[]}};
+  // Las imágenes (base64) no entran en Firestore: quedan en esta PC.
+  // De los esquemas sí se sube el PROYECTO editable (pocos KB), sin la imagen:
+  // en otra PC la imagen se vuelve a dibujar desde el proyecto (regenEsquemas).
+  // El plano de fondo de un esquema (hasta ~450 KB) va a un documento propio en
+  // `esquema_fondos`, una sola vez por plano; el proyecto guarda solo su clave.
+  const esqs=snap.state?.esqUrls||[];
+  const subidos=_bgSubidos();
+  for(const it of esqs){
+    const b=it.proj&&it.proj.bg;
+    if(b&&b.url&&b.key&&!subidos.has(b.key)){
+      try{
+        await _db.collection(BG_COL).doc(b.key).set({url:b.url, w:b.w||0, h:b.h||0, savedAt:new Date().toISOString()});
+        _bgMarcar(b.key); subidos.add(b.key);
+      }catch(e){
+        console.warn('[Esquema] No se pudo subir el plano de fondo:',e.message);
+        showToast('⚠ El plano de fondo no se pudo subir a la nube: queda solo en esta PC');
+      }
+    }
+  }
+  // En esta PC, los planos ya subidos se guardan sin la imagen (localStorage tiene ~5 MB en total)
+  _saveLocalImgs(id, esqs.map(it=>{ const b=it.proj&&it.proj.bg; return b&&b.url&&subidos.has(b.key)?_sinBgUrl(it):it; }));
+  const esqNube=esqs.filter(x=>x.source==='esquema'&&x.proj).map(({url,...r})=>_sinBgUrl(r));
+  const cloudSnap={...snap, state:{...snap.state, esqUrls:JSON.parse(JSON.stringify(esqNube))}};
   await _db.collection(CLOUD_COL).doc(id).set(cloudSnap);
+}
+// ── Planos de fondo de los esquemas ──
+const BG_COL='esquema_fondos';
+function _bgSubidos(){ try{ return new Set(JSON.parse(localStorage.getItem('sc_bg_up')||'[]')); }catch(e){ return new Set(); } }
+function _bgMarcar(k){ try{ const s=[..._bgSubidos()]; if(!s.includes(k)){ s.push(k); localStorage.setItem('sc_bg_up',JSON.stringify(s.slice(-300))); } }catch(e){} }
+// Copia del esquema sin la imagen del plano (queda la clave para bajarlo de la nube)
+function _sinBgUrl(it){ const b=it.proj&&it.proj.bg; return b&&b.url?{...it, proj:{...it.proj, bg:{...b, url:''}}}:it; }
+// Baja de la nube los planos de fondo que falten
+async function _traerFondos(list){
+  for(const it of list||[]){
+    const b=it.proj&&it.proj.bg;
+    if(!b||!b.key||b.url) continue;
+    try{
+      const d=await _db.collection(BG_COL).doc(b.key).get();
+      if(d.exists&&d.data().url){ it.proj={...it.proj, bg:{...b, url:d.data().url}}; _bgMarcar(b.key); }
+    }catch(e){ console.warn('[Esquema] No se pudo bajar el plano de fondo:',e.message); }
+  }
+}
+// Une lo que hay en esta PC (con imágenes) con los esquemas de la nube (sin imagen).
+function _mergeEsq(local, nube){
+  const out=(local||[]).map(x=>({...x}));
+  (nube||[]).forEach(n=>{
+    const l=out.find(x=>x.id===n.id);
+    if(l){
+      if(n.proj){
+        const lb=l.proj&&l.proj.bg;   // si esta PC ya tiene la imagen del mismo plano, se usa esa
+        l.proj=(lb&&lb.url&&n.proj.bg&&n.proj.bg.key===lb.key)?{...n.proj, bg:{...n.proj.bg, url:lb.url}}:n.proj;
+      }
+      if(n.caption!=null&&!l.caption) l.caption=n.caption;
+    }
+    else out.push({...n, url:''});
+  });
+  return out;
+}
+// Dibuja la imagen de los esquemas que vinieron de la nube sin imagen.
+async function regenEsquemas(){
+  if(typeof EsqRender==='undefined') return;
+  const pend=(S.esqUrls||[]).filter(x=>x.source==='esquema'&&x.proj&&!x.url);
+  for(const it of pend){
+    try{ it.url=await EsqRender.toPNG(EsqRender.build(it.proj).svg,2); }
+    catch(e){ console.warn('[Esquema] No se pudo regenerar la imagen:',e.message); }
+  }
+  if(pend.length&&typeof renderEsqGallery==='function') renderEsqGallery();
 }
 async function _cloudGetAll(){
   if(!_db) return Object.values(_getBudgets_local());
@@ -1719,7 +1783,10 @@ async function _cloudGet(id){
   const doc=await _db.collection(CLOUD_COL).doc(id).get();
   if(!doc.exists) return null;
   const data=doc.data();
-  if(data.state) data.state.esqUrls=_loadLocalImgs(id);
+  if(data.state){
+    data.state.esqUrls=_mergeEsq(_loadLocalImgs(id), data.state.esqUrls);
+    await _traerFondos(data.state.esqUrls);
+  }
   return data;
 }
 async function _cloudDelete(id){
@@ -2629,7 +2696,7 @@ function abrirEsquema(editId){
   const _aqi=ambQi(amb),_aqe=ambQe(amb);
   allEqs().forEach(e=>{
     const q=(_aqi[e.id])||0;
-    if(q>0) eq.push({id:e.id, m:e.n, q, cat:getEqCat(e.id)});
+    if(q>0) eq.push({id:e.id, m:e.n, q, cat:getEqCat(e.id), fa:parseFloat(e.fa)||0}); // fa = alcance de la flecha de aire (ficha)
   });
   EXT_BASE.forEach(e=>{
     const q=(_aqe[e.id])||0;
@@ -2641,17 +2708,25 @@ function abrirEsquema(editId){
     eq:JSON.stringify(eq)
   });
   if(editId) params.set('editId',editId);
+  // El proyecto editable viaja por localStorage (misma página, puede pesar más que una URL)
+  const _it=editId?S.esqUrls.find(x=>x.id===editId):null;
+  const _hand=p=>localStorage.setItem('sc_esq_edit', JSON.stringify({editId:editId||null, proj:p||null}));
+  try{ _hand(_it&&_it.proj); }
+  catch(e){ // sin lugar para el plano de fondo: va el esquema sin la imagen del plano (el editor avisa)
+    try{ _hand(_it&&_it.proj&&_sinBgUrl(_it).proj); }catch(e2){}
+  }
   window.open('esquema.html?'+params.toString(),'esquema_sc','width=1100,height=780,resizable=yes');
 }
 window.addEventListener('message',e=>{
   if(e.data&&e.data.type==='esquema_sc'){
     const {dataURL,editId}=e.data;
+    const proj=e.data.proj?JSON.parse(JSON.stringify(e.data.proj)):null;
     if(editId){
       const item=S.esqUrls.find(x=>x.id===editId);
-      if(item){item.url=dataURL;}
-      else S.esqUrls.push({id:editId,url:dataURL,caption:'',source:'esquema'});
+      if(item){item.url=dataURL;if(proj)item.proj=proj;}
+      else S.esqUrls.push({id:editId,url:dataURL,caption:'',source:'esquema',proj});
     } else {
-      S.esqUrls.push({id:'ei'+Date.now(),url:dataURL,caption:'',source:'esquema'});
+      S.esqUrls.push({id:'ei'+Date.now(),url:dataURL,caption:'',source:'esquema',proj});
     }
     renderEsqGallery();
   }
@@ -3146,7 +3221,7 @@ function renderPpto(){
   }
 
   // ESQUEMAS / FOTOS DEL PROYECTO
-  const _esqs=S.esqUrls||[];
+  const _esqs=(S.esqUrls||[]).filter(x=>x.url);
   if(_esqs.length>0){
     h+=`<div class="pp-sec">Esquema de Instalación</div>`;
     if(_esqs.length===1){
@@ -3971,9 +4046,9 @@ function genPptoPt(){
   }
 
   // Imágenes esquemáticas
-  if(S.esqUrls&&S.esqUrls.length){
+  if(S.esqUrls&&S.esqUrls.some(x=>x.url)){
     h+=`<div class="pp-sec">Esquema de Instalación</div>`;
-    S.esqUrls.forEach(img=>{
+    S.esqUrls.filter(x=>x.url).forEach(img=>{
       h+=`<div style="margin-bottom:14px;page-break-inside:avoid;break-inside:avoid;">
         <img src="${img.url}" style="width:100%;max-height:400px;object-fit:contain;border:1px solid #e0e0e0;border-radius:6px;display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
         ${img.caption?`<div style="font-size:10px;color:#666;text-align:center;margin-top:4px;font-style:italic;">${img.caption}</div>`:''}
@@ -4089,6 +4164,7 @@ async function loadBudget(id){
   const {ambientes,ambActivo,qi,qe,esqUrls,...restState}=st;
   Object.assign(S,restState);
   S.esqUrls=esqUrls||[];
+  regenEsquemas();
   // Alquiler: se recalcula con la config vigente (b.alqCfg queda solo como referencia)
   S.alq=st.alq?_clone(st.alq):{items:[]};
   const alw=document.getElementById('al_wrap');if(alw)alw.style.display='none';
