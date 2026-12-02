@@ -484,6 +484,11 @@ function elemsPlan(P,R,sel){
 }
 
 /* ── Vista lateral (corte Norte → Sur) ──────────────────────────────────────── */
+// Alto del equipo visto de costado (m) y altura de montaje por defecto (m del piso a la base)
+const altoEquipo=u=>Math.max(u.apH||0,u.apW||0,0.3);
+const altDefault=(u,alto)=>Math.round(Math.max(0,alto*0.62-altoEquipo(u)/2)*10)/10;
+let _base=null;  // altura de montaje del último equipo dibujado en lateral (se marca en su grupo)
+let LAT=null;   // geometría de la última vista lateral (el editor la usa para arrastrar alturas)
 function lateral(P,us){
   const o={verAlc:P.verAlcance!==false};
   const L=+P.room.largo||10, H=+P.room.alto||3;
@@ -494,6 +499,7 @@ function lateral(P,us){
   const ml=Math.max(90,dN*sc0+20), mr=Math.max(60,dS*sc0+20);
   const maxW=VW-ml-mr, maxH=VH-mt-mb, SC=Math.min(maxW/L,maxH/H);
   const LW=L*SC, LH=H*SC, LX=ml+(maxW-LW)/2, LY=mt+(maxH-LH)/2;
+  LAT={LX,LY,LW,LH,SC};
   let s='';
   s+=rect(LX,LY,LW,LH,0,'#f8fafc','#1a2030',3);
   for(let x=LX;x<LX+LW;x+=20) s+=line(x,LY,x-12,LY-12,'#cbd5e1',1);
@@ -507,7 +513,8 @@ function lateral(P,us){
   us.forEach(u=>{
     const k=u.wall||('f'+u.uid); idx[k]=idx[k]||0;
     const x=LX+LW*clamp(planFrac(u),0.05,0.95);
-    s+=`<g class="u" data-uid="${esc(u.uid)}">${unitLateral(u,x,LX,LY,LW,LH,SC,idx[k],tot[k],o)}</g>`;
+    _base=null; const inner=unitLateral(u,x,LX,LY,LW,LH,SC,idx[k],tot[k],o);
+    s+=`<g class="u" data-uid="${esc(u.uid)}"${_base!=null?` data-base="${n1(_base)}"`:''}>${inner}</g>`;
     idx[k]++;
   });
   s+=scaleBar(LX+LW-(SC>80?1:SC>30?2:SC>15?5:SC>6?10:20)*SC,LY+LH+70,SC);
@@ -530,9 +537,18 @@ function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
     }
     case 'pw':case 'ext_exa':{
       const wall=u.wall||(u.cat==='pw'?'top':'bottom');
-      const depth=Math.max(bH,6), uH=Math.max(u.apH,u.apW,0.3)*SC;
-      const sp=uH+10, my=LY+LH*0.38+i*sp-(n-1)*sp/2;
+      const depth=Math.max(bH,6), uHm=altoEquipo(u), uH=uHm*SC, Hm=LH/SC;
+      // Altura de montaje: hM = metros del piso a la base del equipo. Sin dato: la de siempre
+      // (centro al 62% del alto), escalonando si hay varios en la misma pared.
+      const sp=uH+10, desf=(i*sp-(n-1)*sp/2)/SC;
+      const base=clamp(u.hM!=null&&u.hM!==''?+u.hM:altDefault(u,Hm)-desf, 0, Math.max(0,Hm-uHm));
+      const my=LY+LH-base*SC-uH/2;
+      if(wall!=='ceiling') _base=base;
       const air=u.cat==='pw';
+      // cota de altura: del piso a la base del equipo
+      const cotaAlt=(cx)=>{ if(base<0.2) return ''; const y1=LY+LH, y2=my+uH/2, c='#64748b';
+        return line(cx,y1,cx,y2,c,0.9,'3 2')+line(cx-4,y2,cx+4,y2,c,1.2)+line(cx-4,y1,cx+4,y1,c,1.2)
+          +text(cx-7,(y1+y2)/2,`${fmtNum(base)} m`,8,c,{rot:-90,w:700}); };
       if(wall==='ceiling'){
         const w2=Math.min(u.bodyW*SC,LW*0.15), ap=Math.max(u.apW,u.apH)*SC;
         s+=rect(x-w2/2,LY-depth,w2,depth,3,m.fill,m.col,1.5)+rect(x-ap/2,LY-5,ap,5,2,m.col);
@@ -544,13 +560,17 @@ function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
         s+=rect(bx,my-uH/2,depth,uH,3,air?'url(#h_pw)':m.fill,m.col,1.5);
         s+=rect(N?LX-6:LX+LW,my-uH/2,6,uH,2,m.col);
         if(air){ const alc=alcDe(u), fa=alc>0?Math.min(alc*SC,LW-6):LW*0.3, d=N?1:-1, x0=N?LX+3:LX+LW-3;
-          s+=arrow(x0,my,x0+d*fa,my,AIR_IN,2)+arrow(x0,my-uH*0.3,x0+d*fa*0.8,my-uH*0.3+fa*0.12,AIR_IN,1.6)+arrow(x0,my+uH*0.3,x0+d*fa*0.8,my+uH*0.3+fa*0.18,AIR_IN,1.6);
+          // las flechas de los costados abren un poco, sin atravesar el piso ni el techo
+          const yIn=v=>clamp(v,LY+5,LY+LH-5);
+          s+=arrow(x0,my,x0+d*fa,my,AIR_IN,2)+arrow(x0,my-uH*0.3,x0+d*fa*0.8,yIn(my-uH*0.3+fa*0.12),AIR_IN,1.6)+arrow(x0,my+uH*0.3,x0+d*fa*0.8,yIn(my+uH*0.3+fa*0.18),AIR_IN,1.6);
           if(alc>0&&o.verAlc) s+=text(x0+d*fa*0.5,my-9,`Alcance ≈ ${fmtNum(alc)} m`,8,'#1d4ed8',{w:600});
         } else { const d=N?-1:1, x0=N?LX-depth-3:LX+LW+depth+3; s+=arrow(x0,my,x0+d*30,my,AIR_OUT,2); }
         s+=text(bx+depth/2,my,lbl.split(' ').slice(0,2).join(' '),7,m.col,{rot:-90});
+        s+=cotaAlt(N?bx-10:bx+depth+18);
       } else {
         const px=wall==='left'?LX+LW*0.08:LX+LW*0.92;
         s+=rect(px-depth/2,my-uH/2,depth,uH,3,m.fill,m.col,1,' stroke-dasharray="3 3"');
+        s+=cotaAlt(px+depth/2+14);
         s+= air ? arrow(px,my,px,my+Math.min(u.fa*SC,LH*0.5),AIR_IN,1.6) : arrow(px,my-uH/2,px,my-uH/2-26,AIR_OUT,1.8);
         s+=text(px,my-uH/2-(air?8:34),lbl.split(' ').slice(0,2).join(' '),7,m.col);
       }
@@ -643,7 +663,7 @@ function build(P,opts){
   s+=compass()+balance(us,lado);
   if(P.amb) s+=text(16,22,P.amb+(view==='lateral'?' — vista lateral':' — planta'),12,'#0D1B2E',{anchor:'start',halo:false});
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${VH}" width="${VW}" height="${VH}">${s}</svg>`;
-  return {inner:s, svg, R, W:VW, H:VH};
+  return {inner:s, svg, R, RL:view==='lateral'?LAT:null, W:VW, H:VH};
 }
 function gridBarPx(SC){ const m=SC>80?1:SC>30?2:SC>15?5:SC>6?10:20; return m*SC; }
 
@@ -691,5 +711,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,build,toPNG,version:3};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,build,toPNG,version:4};
 })(window);

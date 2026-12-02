@@ -108,6 +108,7 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
 .bg-info.warn{color:#b45309;background:#fffbeb;}
 #cv.placing,#cv.placing .u{cursor:crosshair;}
 #cv.lat .u,#cv.lat .e,#cv.lat .l{cursor:grab;}
+#cv.lat .u[data-base]{cursor:ns-resize;}
 .footer{background:var(--n);padding:8px 16px;display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-shrink:0;border-top:3px solid var(--v);}
 .footer .note{margin-right:auto;font-size:10px;color:#8a94a6;}
 .btn{font-family:var(--f);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;padding:7px 14px;border-radius:5px;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:all .15s;}
@@ -362,7 +363,7 @@ const WALL_NAMES={top:'Norte',bottom:'Sur',left:'Oeste',right:'Este',ceiling:'Te
 const SVG=document.getElementById('cv');
 let P=null;                 // proyecto editable (lo que se guarda con la cotización)
 let VIEW='plan', TOOL='select', SELECTED=null, DRAG=null, ADRAW=null, PLACE_ID=null;
-let CAL=null, BGDRAG=null, EDIT_ID=null, R=null, HISTORY=[], UIDN=1;   // CAL: calibración en curso · BGDRAG: moviendo el plano
+let CAL=null, BGDRAG=null, EDIT_ID=null, R=null, RL=null, HISTORY=[], UIDN=1;   // CAL: calibración en curso · BGDRAG: moviendo el plano
 const gid=()=>'u'+Date.now().toString(36)+(UIDN++);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -405,7 +406,7 @@ function drawNow(){
     cdraft:CDRAW?{pts:[CDRAW.a,CDRAW.cur],off:R?16/R.SC:0.8}:null,
     vh:(conPts&&TOOL==='select')?conPts.id:null,
     iman:(TOOL==='ducto'||TOOL==='cota')?IMAN:null});
-  SVG.innerHTML=b.inner; R=b.R;
+  SVG.innerHTML=b.inner; R=b.R; RL=b.RL;
   SVG.classList.toggle('lat',VIEW==='lateral');
   SVG.classList.toggle('t-arrow',TOOL==='arrow');
   SVG.classList.toggle('t-text',TOOL==='text');
@@ -769,7 +770,13 @@ SVG.addEventListener('pointerdown',e=>{
   if(PTRS.size>2) return;
   const p=svgPt(e);
   const panStart=()=>{ PAN={cx:e.clientX,cy:e.clientY,x0:VB.x,y0:VB.y,s:SVG.getScreenCTM().a,moved:false}; };
-  if(VIEW!=='plan'){ panStart(); return; }
+  if(VIEW!=='plan'){
+    // vista lateral: los equipos de pared se arrastran para arriba o abajo (altura de montaje)
+    const g=e.target.closest('[data-uid][data-base]');
+    if(g&&RL){ const u=P.units.find(x=>x.uid===g.dataset.uid);
+      if(u){ SELECTED=u.uid; DRAG={kind:'alt',id:u.uid,sx:p.x,sy:p.y,base0:+g.dataset.base,moved:false}; renderSidebar(); return; } }
+    panStart(); return;
+  }
   if(TOOL==='calib'&&P.bg){   // 1er toque = punto A · 2do toque = punto B y se pide la medida real
     if(!CAL){ CAL={x1:p.x,y1:p.y,x2:p.x,y2:p.y}; updateHint(); draw(); return; }
     CAL.x2=p.x; CAL.y2=p.y;
@@ -892,7 +899,12 @@ SVG.addEventListener('pointermove',e=>{
   const p=svgPt(e);
   if(ADRAW){ ADRAW.x2=p.x; ADRAW.y2=p.y; drawSoon(); return; }
   if(!DRAG.moved){ if(Math.hypot(p.x-DRAG.sx,p.y-DRAG.sy)<3) return; saveHistory(); DRAG.moved=true; }
-  if(DRAG.kind==='vtx'){
+  if(DRAG.kind==='alt'){
+    const u=P.units.find(x=>x.uid===DRAG.id); if(!u||!RL) return;
+    const tope=Math.max(0,(+P.room.alto||3)-ER.altoEquipo(u));
+    u.hM=Math.round(clamp(DRAG.base0-(p.y-DRAG.sy)/RL.SC,0,tope)*20)/20;   // de a 5 cm
+    hintAltura(u);
+  } else if(DRAG.kind==='vtx'){
     // punto de ducto/cota: se imanta a otros elementos, o se alinea con sus vecinos (tramos rectos)
     const el=P.elems.find(x=>x.id===DRAG.id); if(!el) return;
     const im=imantar(p.x,p.y,el.id); let m=im?toM(im.x,im.y):toM(p.x,p.y);
@@ -941,7 +953,7 @@ function endPointer(e){
     if(Math.hypot(x2-x1,y2-y1)>15){ saveHistory(); const a=toM(x1,y1), b=toM(x2,y2); P.elems.push({id:gid(),type:'arrow',x1:a.x,y1:a.y,x2:b.x,y2:b.y}); }
     draw(); return;
   }
-  if(DRAG){ const moved=DRAG.moved; DRAG=null; if(moved){ renderSidebar(); draw(); } }
+  if(DRAG){ const moved=DRAG.moved, alt=DRAG.kind==='alt'; DRAG=null; if(moved){ renderSidebar(); draw(); } if(alt) updateHint(); }
 }
 SVG.addEventListener('pointerup',endPointer);
 SVG.addEventListener('pointercancel',endPointer);
@@ -995,7 +1007,7 @@ function updateHint(){
               : `Tramo ${f1(Math.hypot((DDRAW.cur||DDRAW.pts[0]).x-DDRAW.pts[DDRAW.pts.length-1].x,(DDRAW.cur||DDRAW.pts[0]).y-DDRAW.pts[DDRAW.pts.length-1].y))} m · tocá el próximo quiebre · tipeá un largo + Enter · Shift = tramo libre · doble clic o Enter termina · Backspace borra el último punto · Esc cancela`);
   else if(TOOL==='rejilla') h='Rejilla: tocá sobre un ducto para agregar una · tocá sobre una existente para sacarla · para repartir varias parejas, usá el panel del ducto';
   else if(TOOL==='cota') h=CDRAW?'Tocá el segundo punto (se endereza sola si está casi recta · Shift = libre) · Esc cancela':'Cota: tocá el primer punto de la medida (se imanta a equipos, esquinas y ductos)';
-  else if(VIEW==='lateral') h='Vista lateral (corte Norte → Sur). Para mover equipos, volvé a Planta · rueda o dos dedos = zoom';
+  else if(VIEW==='lateral') h='Vista lateral (corte Norte → Sur): arrastrá los equipos de pared y extractores hacia arriba o abajo para cambiar su altura · para moverlos de lugar, volvé a Planta · rueda o dos dedos = zoom';
   else h={select:'Arrastrá equipos (los de pared pasan a la pared más cercana) y nombres · fondo vacío = desplazar · rueda o dos dedos = zoom · Supr quita · Ctrl+Z deshace',
           arrow:'Tocá y arrastrá para dibujar una flecha de flujo',
           text:'Tocá el plano para agregar un texto · doble clic sobre un texto para editarlo'}[TOOL]||'';
@@ -1049,6 +1061,22 @@ function syncFlujoUI(){
   document.getElementById('fl_abanico').classList.toggle('on',est==='abanico');
   document.getElementById('chk_alc').checked=P.verAlcance!==false;
 }
+// ── Altura de montaje (m del piso a la base del equipo) ──
+const conAltura=u=>(u.cat==='pw'||u.cat==='ext_exa')&&u.wall!=='ceiling';
+function altRow(u){
+  if(!conAltura(u)) return '';
+  const def=ER.altDefault(u,+P.room.alto||3);
+  return `<div class="alc-row" onclick="event.stopPropagation()"><label>Altura</label>
+    <input type="number" min="0" max="30" step="0.1" value="${u.hM!=null&&u.hM!==''?u.hM:''}" placeholder="${f1(def)} (auto)" title="Del piso a la base del equipo" onchange="setAlt('${u.uid}',this.value)"><span>m</span></div>`;
+}
+function setAlt(uid,val){
+  const u=P.units.find(x=>x.uid===uid); if(!u) return;
+  saveHistory();
+  const v=parseFloat(String(val).replace(',','.'));
+  u.hM=v>=0&&String(val).trim()!==''?Math.min(v,Math.max(0,(+P.room.alto||3)-ER.altoEquipo(u))):null;
+  renderSidebar(); draw();
+}
+function hintAltura(u){ document.getElementById('hint_bar').textContent=`${u.name}: base a ${f1(u.hM)} m del piso · soltá para dejarlo ahí`; }
 function setAlc(uid,val){
   const u=P.units.find(x=>x.uid===uid); if(!u) return;
   saveHistory();
@@ -1106,7 +1134,7 @@ function renderSidebar(){
         <div><div class="eq-name">${esc(u.name.split(' ').slice(0,3).join(' '))}${num}</div><div class="eq-cat">${m.label}</div></div>
         <button class="del-btn" title="Quitar del esquema" onclick="event.stopPropagation();removeUnit('${u.uid}')">✕</button>
       </div>
-      ${wallGrid}${facingRow}${placeBtn}${alcRow(u)}${cobertura(u)}
+      ${wallGrid}${facingRow}${placeBtn}${altRow(u)}${alcRow(u)}${cobertura(u)}
       <div class="eq-status ${u.placed?'ok':''}">${u.placed?'✔ ':''}${status}</div>
     </div>`;
   }).join(''):'<p style="font-size:11px;color:#aaa;text-align:center;padding:12px;">Sin equipos.<br>Usá el panel de abajo o abrí desde el cotizador.</p>';
