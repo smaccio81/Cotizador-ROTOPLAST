@@ -2688,14 +2688,19 @@ function getEqCat(id){
   return 'ext_exa';
 }
 function abrirEsquema(editId){
+  // Las cantidades que se ven en pantalla (S.qi / S.qe) recién pasan al ambiente al cambiar de
+  // ambiente u opción: se guardan ahora para que el esquema traiga lo que está cargado.
+  if(typeof saveAmbState==='function') saveAmbState();
   const amb=S.ambientes[S.ambActivo];
   const largo=parseFloat(document.getElementById('d_l').value)||0;
   const ancho=parseFloat(document.getElementById('d_a').value)||0;
   const alto=parseFloat(document.getElementById('d_at').value)||0;
   const eq=[];
-  const _aqi=ambQi(amb),_aqe=ambQe(amb);
+  const _aqi=amb?ambQi(amb):S.qi, _aqe=amb?ambQe(amb):S.qe;
+  // Portátiles complementarios del proyecto: no son de un ambiente; van si hay un solo ambiente
+  const _qpt=(S.ambientes||[]).length<=1?(S.qpt_proj||{}):{};
   allEqs().forEach(e=>{
-    const q=(_aqi[e.id])||0;
+    const q=((_aqi[e.id])||0)+((_qpt[e.id])||0);
     if(q>0) eq.push({id:e.id, m:e.n, q, cat:getEqCat(e.id), fa:parseFloat(e.fa)||0}); // fa = alcance de la flecha de aire (ficha)
   });
   EXT_BASE.forEach(e=>{
@@ -2704,7 +2709,7 @@ function abrirEsquema(editId){
   });
   const params=new URLSearchParams({
     largo:largo||5, ancho:ancho||4, alto:alto||2.8,
-    amb:amb.nombre||('Ambiente '+(S.ambActivo+1)),
+    amb:(amb&&amb.nombre)||('Ambiente '+(S.ambActivo+1)),
     eq:JSON.stringify(eq)
   });
   if(editId) params.set('editId',editId);
