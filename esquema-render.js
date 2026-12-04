@@ -226,6 +226,8 @@ function unitPlan(u,R,sel,labels,o){
   const m=META[u.cat]||META.pw, SC=R.SC, p=unitPos(u,R);
   const roomMin=Math.min(R.w,R.h), alc=alcDe(u), est=o.flujo||'flechas', verAlc=o.verAlc!==false;
   let g='', lbl=null, alcLbl='';
+  // sin flecha de aire: ocultada a mano, o con un ducto saliendo de su boca (el aire lo muestran las rejillas)
+  const sinFl=!!u.sinFlecha||!!(o.conDucto&&o.conDucto.has(u.uid));
   const short=u.name.replace('Extractor ','').replace(' Touch','').replace(' Std','').replace('Portatil ','');
 
   if(onWall(u)||suelto(u)){
@@ -249,8 +251,8 @@ function unitPlan(u,R,sel,labels,o){
       // a escala: hasta donde llega el aire, o hasta la pared de enfrente si el local es más corto
       const prof=profDe(BAR/2+6);
       const L=alc>0?clamp(alc*SC,10,prof):roomMin*0.35;
-      s+=flujo(0,BAR/2+2,aW,L,AIR_IN,2,est,'gFan_in');
-      if(alc>0&&verAlc) alcLbl=txtAlc(p.x,p.y,ang,BAR/2+2+L*0.55,alc,'#1d4ed8',vertical);
+      if(!sinFl) s+=flujo(0,BAR/2+2,aW,L,AIR_IN,2,est,'gFan_in');
+      if(!sinFl&&alc>0&&verAlc) alcLbl=txtAlc(p.x,p.y,ang,BAR/2+2+L*0.55,alc,'#1d4ed8',vertical);
       lblY=-bD-11;
     } else if(u.cat==='ext_exa'){
       const BD=Math.max(8,u.bodyH*SC), BAR=clamp(aW*0.08,4,10), len=Math.min(SC*1.5,50);
@@ -272,7 +274,7 @@ function unitPlan(u,R,sel,labels,o){
       s+=rect(-dW/2,-5,dW,10,2,m.col);                                     // boca en la pared
       // la ficha dice "depende del ducto": sin alcance cargado a mano se dibuja una flecha de referencia
       // con un ducto dibujado desde su boca, el aire lo muestran el ducto y sus rejillas
-      if(!(o.conDucto&&o.conDucto.has(u.uid))){
+      if(!sinFl){
         const prof=profDe(12);
         const L=alc>0?clamp(alc*SC,10,prof):Math.min(roomMin*(central?0.4:0.35),prof);
         s+=flujo(0,7,dW,L,AIR_IN,central?2.5:2,est,'gFan_in');
@@ -293,7 +295,7 @@ function unitPlan(u,R,sel,labels,o){
     g+=lamas(p.x+hw-st+0.5,p.y-hw+st,st-2,b-2*st,m.col,2,false);
     const r=Math.min(u.apCirc?u.apR*SC:Math.max(u.apW,u.apH)*SC/2, hw-st-2);
     g+=circle(p.x,p.y,Math.max(r,3),m.col+'33',m.col,1.5)+circle(p.x,p.y,Math.max(r,3)*0.35,m.col);
-    const ducto=o.conDucto&&o.conDucto.has(u.uid);   // con ducto, el aire sale por las rejillas
+    const ducto=sinFl;   // con ducto, el aire sale por las rejillas
     const len=ducto?0:(alc>0?Math.max(alc*SC,12):clamp(SC*3,18,70));
     if(!ducto){
       if(est==='abanico') g=circle(p.x,p.y,hw+2+len,'url(#gRad_in)','#3b82f6',1,' stroke-dasharray="5 4" opacity=".8"')+g;
@@ -332,9 +334,9 @@ function unitPlan(u,R,sel,labels,o){
     s+=lamas(-bW/2+3,-bD/2+3,bW-6,bD*0.3,m.col,Math.max(2,Math.round(bW/9)),true);   // frente (rejilla)
     s+=rect(-bW/2+3,bD/2-bD*0.38,bW-6,bD*0.3,2,'url(#h_po)',m.col,0.6);               // panel trasero
     // las flechas salen por el frente (−y local): se espejan
-    s+=`<g transform="translate(0,${n1(-bD/2-2)}) scale(1,-1)">${flujo(0,0,bW,faLen,AIR_PO,2,est,'gFan_po')}</g>`;
+    if(!sinFl) s+=`<g transform="translate(0,${n1(-bD/2-2)}) scale(1,-1)">${flujo(0,0,bW,faLen,AIR_PO,2,est,'gFan_po')}</g>`;
     g+=`<g transform="translate(${n1(p.x)},${n1(p.y)}) rotate(${ang})">${s}</g>`;
-    if(alc>0&&verAlc) alcLbl=txtAlc(p.x,p.y,ang,-(bD/2+2+faLen*0.55),alc,'#0f766e',u.facing==='left'||u.facing==='right');
+    if(!sinFl&&alc>0&&verAlc) alcLbl=txtAlc(p.x,p.y,ang,-(bD/2+2+faLen*0.55),alc,'#0f766e',u.facing==='left'||u.facing==='right');
     const a=toAbs(p.x,p.y,ang,0,bD/2+11);
     lbl=text(a.x,a.y,u.name.replace('Portatil ','').replace('ROTO ','R'),8,m.col);
   }
@@ -502,7 +504,7 @@ function cotaSVG(el,R,sel,borrador){
 function conDucto(P,R,us){
   const set=new Set(), ds=(P.elems||[]).filter(e=>e.type==='ducto'&&e.kind!=='agua'&&(e.pts||[]).length>=2);
   if(!ds.length) return set;
-  us.filter(u=>u.cat==='si_siroco'||u.cat==='si_central'||u.cat==='tc').forEach(u=>{
+  us.filter(u=>u.cat==='si_siroco'||u.cat==='si_central'||u.cat==='tc'||u.cat==='pw').forEach(u=>{
     const q=unitPos(u,R), mx=(q.x-R.x)/R.SC, my=(q.y-R.y)/R.SC, tol=Math.max(0.4,(u.bodyW||1)/2);
     if(ds.some(d=>[d.pts[0],d.pts[d.pts.length-1]].some(p=>Math.hypot(p.x-mx,p.y-my)<=tol))) set.add(u.uid);
   });
@@ -578,7 +580,7 @@ function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
       const r=Math.min(u.apR>0?u.apR*SC:bW*0.3,bW*0.45,18);
       s+=rect(x-r,LY-2,2*r,6,1,m.col);
       const fa=LH*0.6;
-      s+=arrow(x,LY+6,x,LY+6+fa,AIR_IN,2)+arrow(x-r,LY+6,x-r-fa*0.35,LY+6+fa*0.8,AIR_IN,1.6)+arrow(x+r,LY+6,x+r+fa*0.35,LY+6+fa*0.8,AIR_IN,1.6);
+      if(!u.sinFlecha) s+=arrow(x,LY+6,x,LY+6+fa,AIR_IN,2)+arrow(x-r,LY+6,x-r-fa*0.35,LY+6+fa*0.8,AIR_IN,1.6)+arrow(x+r,LY+6,x+r+fa*0.35,LY+6+fa*0.8,AIR_IN,1.6);
       s+=text(x,LY-bH-9,u.name.replace('Techo','').trim(),8,m.col);
       break;
     }
@@ -606,19 +608,19 @@ function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
         const N=wall==='top', bx=N?LX-depth:LX+LW;
         s+=rect(bx,my-uH/2,depth,uH,3,air?'url(#h_pw)':m.fill,m.col,1.5);
         s+=rect(N?LX-6:LX+LW,my-uH/2,6,uH,2,m.col);
-        if(air){ const alc=alcDe(u), fa=alc>0?Math.min(alc*SC,LW-6):LW*0.3, d=N?1:-1, x0=N?LX+3:LX+LW-3;
+        if(air&&!u.sinFlecha){ const alc=alcDe(u), fa=alc>0?Math.min(alc*SC,LW-6):LW*0.3, d=N?1:-1, x0=N?LX+3:LX+LW-3;
           // las flechas de los costados abren un poco, sin atravesar el piso ni el techo
           const yIn=v=>clamp(v,LY+5,LY+LH-5);
           s+=arrow(x0,my,x0+d*fa,my,AIR_IN,2)+arrow(x0,my-uH*0.3,x0+d*fa*0.8,yIn(my-uH*0.3+fa*0.12),AIR_IN,1.6)+arrow(x0,my+uH*0.3,x0+d*fa*0.8,yIn(my+uH*0.3+fa*0.18),AIR_IN,1.6);
           if(alc>0&&o.verAlc) s+=text(x0+d*fa*0.5,my-9,`Alcance ≈ ${fmtNum(alc)} m`,8,'#1d4ed8',{w:600});
-        } else { const d=N?-1:1, x0=N?LX-depth-3:LX+LW+depth+3; s+=arrow(x0,my,x0+d*30,my,AIR_OUT,2); }
+        } else if(!air){ const d=N?-1:1, x0=N?LX-depth-3:LX+LW+depth+3; s+=arrow(x0,my,x0+d*30,my,AIR_OUT,2); }
         s+=text(bx+depth/2,my,lbl.split(' ').slice(0,2).join(' '),7,m.col,{rot:-90});
         s+=cotaAlt(N?bx-10:bx+depth+18);
       } else {
         const px=wall==='left'?LX+LW*0.08:wall==='right'?LX+LW*0.92:x;   // suelto: donde está
         s+=rect(px-depth/2,my-uH/2,depth,uH,3,m.fill,m.col,1,' stroke-dasharray="3 3"');
         s+=cotaAlt(px+depth/2+14);
-        s+= air ? arrow(px,my,px,my+Math.min(u.fa*SC,LH*0.5),AIR_IN,1.6) : arrow(px,my-uH/2,px,my-uH/2-26,AIR_OUT,1.8);
+        s+= air ? (u.sinFlecha?'':arrow(px,my,px,my+Math.min(u.fa*SC,LH*0.5),AIR_IN,1.6)) : arrow(px,my-uH/2,px,my-uH/2-26,AIR_OUT,1.8);
         s+=text(px,my-uH/2-(air?8:34),lbl.split(' ').slice(0,2).join(' '),7,m.col);
       }
       break;
@@ -641,7 +643,7 @@ function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
       s+=rect(bx,by,W_,H_,4,`url(#h_${u.cat})`,m.col,2);
       s+=text(c.x,c.y,lbl.split(' ').slice(0,2).join(' '),7,m.col);
       const d={top:[0,1],bottom:[0,-1],left:[1,0],right:[-1,0]}[wall], fa=Math.min(LW*0.3,LH*0.4);
-      s+=arrow(wp.x+d[0]*5,wp.y+d[1]*5,wp.x+d[0]*(5+fa),wp.y+d[1]*(5+fa),AIR_IN,2);
+      if(!u.sinFlecha) s+=arrow(wp.x+d[0]*5,wp.y+d[1]*5,wp.x+d[0]*(5+fa),wp.y+d[1]*(5+fa),AIR_IN,2);
       break;
     }
     case 'ext_si':{
@@ -653,7 +655,7 @@ function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
     case 'po':{
       const w=Math.max(bW,14), h=Math.max(bH,10), fa=alcDe(u)>0?Math.min(alcDe(u)*SC,LW*0.9):LW*0.3;
       s+=rect(x-w/2,LY+LH-h-4,w,h,3,m.fill,m.col,1.5)+circle(x-w/2+4,LY+LH-2,2.5,m.col)+circle(x+w/2-4,LY+LH-2,2.5,m.col);
-      s+=arrow(x+w/2,LY+LH-h/2-4,x+w/2+fa,LY+LH-h/2-4,AIR_PO,2);
+      if(!u.sinFlecha) s+=arrow(x+w/2,LY+LH-h/2-4,x+w/2+fa,LY+LH-h/2-4,AIR_PO,2);
       s+=text(x,LY+LH-h-14,u.name.replace('Portatil ','R').replace('ROTO ','R'),7,m.col);
       break;
     }
@@ -764,5 +766,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,build,toPNG,version:6};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,build,toPNG,version:7};
 })(window);

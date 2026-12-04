@@ -6,7 +6,7 @@
 <title>Esquema de Instalación — Simple Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="esquema-render.js?v=6"></script>
+<script src="esquema-render.js?v=7"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 :root{--v:#2563EB;--n:#0D1B2E;--go:#1A2840;--am:#F5C400;--r:#e74c3c;--br:#ddd;--gc:#F0F4FF;--f:'Montserrat',sans-serif;}
@@ -410,6 +410,7 @@ let _raf=0;
 function draw(){ cancelAnimationFrame(_raf); _raf=0; drawNow(); }
 function drawSoon(){ if(!_raf) _raf=requestAnimationFrame(()=>{ _raf=0; drawNow(); }); }
 function drawNow(){
+  autoSync();
   const hs=10*VB.w/ER.VW, conPts=selElem();
   // mientras se arrastra, la escala queda fija (si no, el dibujo se reacomoda y el objeto se corre)
   const b=ER.build(P,{view:VIEW, sel:SELECTED, draft:ADRAW, cal:CAL, bgEdit:TOOL==='movebg', hs, R:(VIEW==='plan'&&DRAG&&DRAG.R0)||null,
@@ -676,9 +677,14 @@ function renderSelPanel(){
     return;
   }
   const u=P.units.find(x=>x.uid===SELECTED);
-  if(u&&u.placed&&VIEW==='plan'&&isWallCat(u)&&u.wall!=='ceiling'){
+  const puedeSoltar=u&&isWallCat(u)&&u.wall!=='ceiling';
+  if(u&&u.placed&&VIEW==='plan'&&(puedeSoltar||CON_FLUJO.includes(u.cat))){
     box.style.display='';
     const suelto=u.wall==='free';
+    if(!puedeSoltar){
+      box.innerHTML=`<div class="sb-title" style="color:#b45309">⬚ ${esc(u.name.split(' ').slice(0,3).join(' '))}</div>${flechaRow(u)}`;
+      return;
+    }
     box.innerHTML=`<div class="sb-title" style="color:#b45309">⬚ ${esc(u.name.split(' ').slice(0,3).join(' '))}</div>
       <div class="sp-dato">${suelto?(fueraDelLocal(u)?'Suelto, fuera del local':'Suelto, adentro con soporte'):`En la pared ${WALL_NAMES[u.wall]}`}</div>
       ${suelto?`<div class="sp-row"><label>Giro (°)</label>
@@ -688,6 +694,7 @@ function renderSelPanel(){
       <div class="sp-btns">${suelto
         ?`<button class="bgb" onclick="volverPared('${u.uid}')">📌 Volver a la pared</button>`
         :`<button class="bgb" title="Para ubicarlo en un patio, o adentro con soporte" onclick="soltar('${u.uid}')">🔓 Soltar de la pared</button>`}</div>
+      ${flechaRow(u)}
       <div class="norte-note" style="text-align:left">${suelto?'Arrastralo a donde va, también afuera del local (patio). Tecla R: girar.':'Soltalo para ubicarlo en un patio o adentro con soporte.'}</div>`;
     return;
   }
@@ -1157,6 +1164,14 @@ function setAlc(uid,val){
   u.alcM=v>0?v:null;
   renderSidebar(); draw();
 }
+// Flecha de aire: se puede ocultar a mano; con un ducto saliendo de la boca se oculta sola
+function flechaPorDucto(u){ return !!(R&&ER.conDucto(P,R,P.units.filter(x=>x.placed)).has(u.uid)); }
+function toggleFlecha(uid){ const u=P.units.find(x=>x.uid===uid); if(!u) return; saveHistory(); u.sinFlecha=!u.sinFlecha; renderSidebar(); draw(); }
+function flechaRow(u){
+  if(!CON_FLUJO.includes(u.cat)) return '';
+  if(flechaPorDucto(u)) return `<div class="norte-note" style="text-align:left">➜ Flecha oculta: tiene un ducto (el aire sale por las rejillas)</div>`;
+  return `<button class="place-btn" onclick="event.stopPropagation();toggleFlecha('${u.uid}')">${u.sinFlecha?'➜ Mostrar la flecha de aire':'🚫 Ocultar la flecha de aire'}</button>`;
+}
 // Alcance editable: vacío = el de la ficha. Los de ducto (techo, Sirocco, central) no tienen dato fijo.
 function alcRow(u){
   if(!CON_FLUJO.includes(u.cat)) return '';
@@ -1305,7 +1320,7 @@ function renderSidebar(){
         <div><div class="eq-name">${esc(u.name.split(' ').slice(0,3).join(' '))}${num}</div><div class="eq-cat">${m.label}</div></div>
         <button class="del-btn" title="Quitar del esquema" onclick="event.stopPropagation();removeUnit('${u.uid}')">✕</button>
       </div>
-      ${wallGrid}${sueltoRow}${facingRow}${placeBtn}${altRow(u)}${alcRow(u)}${cobertura(u)}
+      ${wallGrid}${sueltoRow}${facingRow}${placeBtn}${altRow(u)}${alcRow(u)}${flechaRow(u)}${cobertura(u)}
       <div class="eq-status ${u.placed?'ok':''}">${u.placed?'✔ ':''}${status}</div>
     </div>`;
   }).join(''):'<p style="font-size:11px;color:#aaa;text-align:center;padding:12px;">Sin equipos.<br>Usá el panel de abajo o abrí desde el cotizador.</p>';
@@ -1476,11 +1491,40 @@ async function sendToCotizador(){
   if(!window.opener||window.opener.closed){ alert('No encuentro abierta la pestaña del cotizador. Abrí el esquema desde el cotizador, o descargá el PNG.'); return; }
   try{
     const dataURL=await imagen();
+    if(!EDIT_ID) EDIT_ID='ei'+Date.now();
+    clearTimeout(_syncT); _ultimoEnvio=JSON.stringify(P);
     window.opener.postMessage({type:'esquema_sc',dataURL,editId:EDIT_ID,proj:clone(P)},location.origin==='null'?'*':location.origin);
     toast('✔ Esquema guardado en la cotización');
     setTimeout(()=>window.close(),700);
   }catch(e){ alert(e.message); }
 }
+
+// Guardado automático: cada cambio llega solo a la cotización (no hace falta tocar "Usar en cotizador";
+// si se cierra la ventana, lo último queda). Un esquema nuevo pasa a la cotización con el primer cambio.
+let _syncT=0, _ultimoEnvio=null, _enviando=false;
+const _destino=()=>location.origin==='null'?'*':location.origin;
+const _hayCot=()=>{ try{ return !!(window.opener&&!window.opener.closed); }catch(e){ return false; } };
+function autoSync(){ if(_ultimoEnvio===null||!_hayCot()) return; clearTimeout(_syncT); _syncT=setTimeout(enviarCambios,1200); }
+async function enviarCambios(){
+  if(_enviando){ autoSync(); return; }
+  const s=JSON.stringify(P); if(s===_ultimoEnvio||!_hayCot()) return;
+  _enviando=true;
+  try{
+    if(!EDIT_ID) EDIT_ID='ei'+Date.now();
+    const dataURL=await imagen();
+    window.opener.postMessage({type:'esquema_sc',dataURL,editId:EDIT_ID,proj:clone(P),auto:true},_destino());
+    _ultimoEnvio=s;
+    const n=document.getElementById('save_note'); if(n) n.textContent='✔ Los cambios se guardan solos en la cotización.';
+  }catch(e){ console.warn('[Esquema] envío automático:',e.message); }
+  finally{ _enviando=false; }
+}
+// Al cerrar la ventana: va el proyecto sin imagen (no da el tiempo); la cotización la redibuja
+window.addEventListener('pagehide',()=>{
+  if(_ultimoEnvio===null||!_hayCot()) return;
+  const s=JSON.stringify(P); if(s===_ultimoEnvio) return;
+  if(!EDIT_ID) EDIT_ID='ei'+Date.now();
+  try{ window.opener.postMessage({type:'esquema_sc',dataURL:null,editId:EDIT_ID,proj:clone(P),auto:true},_destino()); _ultimoEnvio=s; }catch(e){}
+});
 
 // ══ INICIO ════════════════════════════════════════════════════════════════════
 // Si el esquema ya existía, se reabre tal como quedó y se ajusta a lo que hoy tiene
@@ -1557,6 +1601,8 @@ function init(){
   document.getElementById('btn_send2').style.display=fromCot?'':'none';
 
   syncRoomInputs(); syncFlujoUI(); updateBgUI(); populateAddModel(); renderLegend(); renderSidebar(); updateHint(); draw();
+  // punto de partida del guardado automático: desde acá, cada cambio se manda solo
+  if(fromCot) _ultimoEnvio=JSON.stringify(P);
 }
 init();
 </script>

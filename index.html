@@ -6,7 +6,7 @@
 <title>Cotizador Simple Clima v4</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="esquema-render.js?v=6"></script>
+<script src="esquema-render.js?v=7"></script>
 <style>
 :root{
   --v:#5188B8;--n:#2A4763;--go:#33557A;--gc:#F4F7FA;
@@ -2688,6 +2688,12 @@ function getEqCat(id){
   return 'ext_exa';
 }
 function abrirEsquema(editId){
+  // "Generar esquema" con un esquema de este ambiente ya hecho: se reabre ese (si no, se perdía lo acomodado)
+  if(!editId){
+    const _ambN=(S.ambientes[S.ambActivo]&&S.ambientes[S.ambActivo].nombre)||('Ambiente '+(S.ambActivo+1));
+    const _prev=(S.esqUrls||[]).filter(x=>x.source==='esquema'&&x.proj&&(x.proj.amb||'')===_ambN).pop();
+    if(_prev&&confirm('Ya hay un esquema de "'+_ambN+'".\n\nAceptar = abrirlo para seguir editándolo\nCancelar = hacer uno nuevo desde cero')) editId=_prev.id;
+  }
   // Las cantidades que se ven en pantalla (S.qi / S.qe) recién pasan al ambiente al cambiar de
   // ambiente u opción: se guardan ahora para que el esquema traiga lo que está cargado.
   if(typeof saveAmbState==='function') saveAmbState();
@@ -2730,14 +2736,17 @@ window.addEventListener('message',e=>{
   if(e.data&&e.data.type==='esquema_sc'){
     const {dataURL,editId}=e.data;
     const proj=e.data.proj?JSON.parse(JSON.stringify(e.data.proj)):null;
+    // dataURL vacío: llegó al cerrar la ventana del esquema; la imagen se redibuja acá
     if(editId){
       const item=S.esqUrls.find(x=>x.id===editId);
-      if(item){item.url=dataURL;if(proj)item.proj=proj;}
-      else S.esqUrls.push({id:editId,url:dataURL,caption:'',source:'esquema',proj});
+      if(item){item.url=dataURL||'';if(proj)item.proj=proj;}
+      else S.esqUrls.push({id:editId,url:dataURL||'',caption:'',source:'esquema',proj});
     } else {
-      S.esqUrls.push({id:'ei'+Date.now(),url:dataURL,caption:'',source:'esquema',proj});
+      S.esqUrls.push({id:'ei'+Date.now(),url:dataURL||'',caption:'',source:'esquema',proj});
     }
     renderEsqGallery();
+    if(!dataURL) regenEsquemas();
+    if(!e.data.auto&&typeof showToast==='function') showToast('Esquema actualizado · guardá el presupuesto (💾) para que quede');
   }
 });
 
