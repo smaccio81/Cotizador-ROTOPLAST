@@ -38,6 +38,17 @@ const WALL_ANG={top:0,right:90,bottom:180,left:270};
 const isExternal=u=>u.cat==='si_siroco'||u.cat==='si_central';
 const isInFlow=u=>u.cat!=='ext_exa'&&u.cat!=='ext_si';
 const onWall=u=>WALL_CATS.includes(u.cat)&&WALLS.includes(u.wall);
+// Equipo de pared "suelto": posición libre en metros (mx,my; puede quedar fuera del local, ej. en un
+// patio) y giro en grados (rot; 0 = sopla hacia el Sur, igual que uno colgado en la pared Norte).
+const suelto=u=>WALL_CATS.includes(u.cat)&&u.wall==='free';
+// Distancia (px) desde p hasta el borde del local en la dirección (dx,dy); si p está afuera, null.
+function hastaPared(p,dx,dy,R){
+  if(p.x<R.x-1||p.x>R.x+R.w+1||p.y<R.y-1||p.y>R.y+R.h+1) return null;
+  const ts=[];
+  if(dx>1e-9) ts.push((R.x+R.w-p.x)/dx); if(dx<-1e-9) ts.push((R.x-p.x)/dx);
+  if(dy>1e-9) ts.push((R.y+R.h-p.y)/dy); if(dy<-1e-9) ts.push((R.y-p.y)/dy);
+  return ts.length?Math.max(0,Math.min(...ts)):null;
+}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const n1=v=>Math.round(v*10)/10;
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -149,6 +160,18 @@ function layout(P){
   const calc=SC=>{
     const out={top:0,bottom:0,left:0,right:0};
     us.forEach(u=>{ out[u.wall]=Math.max(out[u.wall],outward(u,SC)); });
+    // sectores anexos pegados al local: se deja lugar para verlos
+    (P.sectores||[]).filter(x=>!x.oculto).forEach(x=>{
+      const d=secDims(x), x0=+x.x||0, y0=+x.y||0, e=30;
+      if(x0<0) out.left=Math.max(out.left,-x0*SC+e);  if(x0+d.w>L) out.right=Math.max(out.right,(x0+d.w-L)*SC+e);
+      if(y0<0) out.top=Math.max(out.top,-y0*SC+e);    if(y0+d.h>A) out.bottom=Math.max(out.bottom,(y0+d.h-A)*SC+e);
+    });
+    // equipos sueltos fuera del local (patio): se deja lugar para verlos
+    (P.units||[]).filter(u=>u.placed&&suelto(u)).forEach(u=>{
+      const e=(Math.max(u.bodyW||1,u.bodyH||1)+0.6)*SC+44, x=+u.mx||0, y=+u.my||0;   // +44: lugar para el nombre
+      if(x<0) out.left=Math.max(out.left,-x*SC+e);  if(x>L) out.right=Math.max(out.right,(x-L)*SC+e);
+      if(y<0) out.top=Math.max(out.top,-y*SC+e);    if(y>A) out.bottom=Math.max(out.bottom,(y-A)*SC+e);
+    });
     // abajo queda lugar para el cuadro de caudales y la escala
     return {ml:Math.max(80,out.left+48), mr:Math.max(60,out.right+20), mt:Math.max(80,out.top+48), mb:Math.max(98,out.bottom+28), out};
   };
@@ -158,7 +181,22 @@ function layout(P){
   const w=L*SC, h=A*SC, maxW=VW-m.ml-m.mr, maxH=VH-m.mt-m.mb;
   return {x:m.ml+(maxW-w)/2, y:m.mt+(maxH-h)/2, w, h, wm:L, hm:A, alto:H, SC, out:m.out};
 }
+/* ── Sectores anexos ────────────────────────────────────────────────────────────
+   Espacio contiguo que sirve el mismo sistema por conducto (vestidores, depósitos…).
+   sector: {id, nom, largo, ancho, alto, x, y (m: esquina sup. izq. respecto del local), rot (0|90), oculto} */
+function secDims(x){ const r=(+x.rot||0)%180===90; return {w:r?(+x.ancho||1):(+x.largo||1), h:r?(+x.largo||1):(+x.ancho||1)}; }
+function sectoresPlan(P,R,sel){
+  return (P.sectores||[]).filter(x=>!x.oculto).map(x=>{
+    const d=secDims(x), X=R.x+(+x.x||0)*R.SC, Y=R.y+(+x.y||0)*R.SC, w=d.w*R.SC, h=d.h*R.SC, on=x.id===sel;
+    const fs=clamp(Math.min(w,h)*0.13,8,12);
+    let g=rect(X,Y,w,h,0,'#f1f5f9',on?'#ca8a04':'#1a2030',on?3:2);
+    g+=text(X+w/2,Y+h/2-fs*0.7,x.nom||'Sector anexo',fs,'#475569');
+    g+=text(X+w/2,Y+h/2+fs*0.7,`${fmtNum(+x.largo||0)} × ${fmtNum(+x.ancho||0)} m`,Math.max(7,fs*0.85),'#64748b',{w:600});
+    return `<g class="s" data-sid="${esc(x.id)}">${g}</g>`;
+  }).join('');
+}
 function unitPos(u,R){
+  if(suelto(u)) return {x:R.x+(+u.mx||0)*R.SC, y:R.y+(+u.my||0)*R.SC};
   if(onWall(u)){
     const t=clamp(u.t==null?0.5:u.t,0,1);
     switch(u.wall){
@@ -171,7 +209,8 @@ function unitPos(u,R){
   return {x:R.x+R.w*clamp(u.fx==null?0.5:u.fx,0,1), y:R.y+R.h*clamp(u.fy==null?0.5:u.fy,0,1)};
 }
 // Posición horizontal (0..1) del equipo en la vista lateral (corte Norte→Sur visto desde el Este)
-function planFrac(u){
+function planFrac(u,largo){
+  if(suelto(u)) return (+u.mx||0)/(largo||10);
   if(onWall(u)){
     if(u.wall==='top'||u.wall==='bottom') return u.t==null?0.5:u.t;
     return u.wall==='left'?0:1;
@@ -189,8 +228,15 @@ function unitPlan(u,R,sel,labels,o){
   let g='', lbl=null, alcLbl='';
   const short=u.name.replace('Extractor ','').replace(' Touch','').replace(' Std','').replace('Portatil ','');
 
-  if(onWall(u)){
-    const ang=WALL_ANG[u.wall], vertical=u.wall==='left'||u.wall==='right';
+  if(onWall(u)||suelto(u)){
+    const libre=suelto(u), ang=libre?(+u.rot||0):WALL_ANG[u.wall];
+    const ar=ang*Math.PI/180, dirx=-Math.sin(ar), diry=Math.cos(ar);   // hacia dónde sopla
+    // texto del alcance: horizontal si el aire va de costado; nombre: vertical solo en paredes Este/Oeste
+    const vertical=libre?Math.abs(dirx)>0.7:(u.wall==='left'||u.wall==='right');
+    const lblVert=!libre&&vertical;
+    // hasta dónde puede llegar el aire: la pared de enfrente (suelto: el borde del local en su dirección)
+    const profDe=(base)=>{ if(!libre) return (vertical?R.w:R.h)-base;
+      const d=hastaPared(p,dirx,diry,R); return d==null?Math.max(R.w,R.h)*2:Math.max(10,d-base); };
     const bW=Math.max(u.bodyW*SC,10), bD=Math.max(u.bodyH*SC,8);
     const aW=Math.max((u.apW>0?u.apW:u.apR*2)*SC,8);
     let s='', lblY;
@@ -201,7 +247,7 @@ function unitPlan(u,R,sel,labels,o){
       s+=ventilador(0,-bD/2+pad/2,Math.min(bW-2*pad,bD-pad)*0.36,m.col);
       s+=rect(-aW/2,-BAR/2,aW,BAR,2,m.col);                                // boca de inyección
       // a escala: hasta donde llega el aire, o hasta la pared de enfrente si el local es más corto
-      const prof=(vertical?R.w:R.h)-BAR/2-6;
+      const prof=profDe(BAR/2+6);
       const L=alc>0?clamp(alc*SC,10,prof):roomMin*0.35;
       s+=flujo(0,BAR/2+2,aW,L,AIR_IN,2,est,'gFan_in');
       if(alc>0&&verAlc) alcLbl=txtAlc(p.x,p.y,ang,BAR/2+2+L*0.55,alc,'#1d4ed8',vertical);
@@ -214,7 +260,8 @@ function unitPlan(u,R,sel,labels,o){
       [-0.28,0,0.28].forEach(k=>{ s+=arrow(aW*k,-BD-2,aW*k,-BD-2-len,AIR_OUT,2); });
       lblY=BAR/2+11;                                                       // etiqueta del lado de adentro
     } else { // si_siroco / si_central (exteriores, con conducto)
-      const GAP=Math.max(30,SC*0.5), central=u.cat==='si_central';
+      // suelto (en un patio): sin el tramo de conducto hasta la pared, la boca queda en el frente del equipo
+      const GAP=libre?Math.max(6,SC*0.15):Math.max(30,SC*0.5), central=u.cat==='si_central';
       const pad=clamp(Math.min(bW,bD)*0.13,3,10), dW=Math.min(aW,bW*0.8);
       s+=rect(-dW/2,-GAP-1,dW,GAP+1,0,'#f1f5f9',m.col,1.2);               // conducto
       s+=line(-dW/2,-GAP*0.5,dW/2,-GAP*0.5,m.col,0.6,'3 2');
@@ -226,16 +273,16 @@ function unitPlan(u,R,sel,labels,o){
       // la ficha dice "depende del ducto": sin alcance cargado a mano se dibuja una flecha de referencia
       // con un ducto dibujado desde su boca, el aire lo muestran el ducto y sus rejillas
       if(!(o.conDucto&&o.conDucto.has(u.uid))){
-        const prof=(vertical?R.w:R.h)-12;
-        const L=alc>0?clamp(alc*SC,10,prof):roomMin*(central?0.4:0.35);
+        const prof=profDe(12);
+        const L=alc>0?clamp(alc*SC,10,prof):Math.min(roomMin*(central?0.4:0.35),prof);
         s+=flujo(0,7,dW,L,AIR_IN,central?2.5:2,est,'gFan_in');
         if(alc>0&&verAlc) alcLbl=txtAlc(p.x,p.y,ang,7+L*0.55,alc,'#1d4ed8',vertical);
       }
       lblY=-GAP-bD-11;
     }
-    g+=`<g transform="translate(${n1(p.x)},${n1(p.y)}) rotate(${ang})">${s}</g>`;
+    g+=`<g transform="translate(${n1(p.x)},${n1(p.y)}) rotate(${n1(ang)})">${s}</g>`;
     const a=toAbs(p.x,p.y,ang,0,lblY);
-    lbl=text(a.x,a.y,short,9,m.col,{rot:vertical?-90:0});
+    lbl=text(a.x,a.y,short,9,m.col,{rot:lblVert?-90:0});
   } else if(u.cat==='tc'){
     const b=Math.max(u.bodyW*SC,14), hw=b/2, st=clamp(b*0.2,4,14);
     g+=rect(p.x-hw,p.y-hw,b,b,4,m.fill,m.col,2);
@@ -512,7 +559,7 @@ function lateral(P,us){
   us.forEach(u=>{ const k=u.wall||('f'+u.uid); tot[k]=(tot[k]||0)+1; });
   us.forEach(u=>{
     const k=u.wall||('f'+u.uid); idx[k]=idx[k]||0;
-    const x=LX+LW*clamp(planFrac(u),0.05,0.95);
+    const x=LX+LW*clamp(planFrac(u,L),suelto(u)?-0.08:0.05,suelto(u)?1.08:0.95);
     _base=null; const inner=unitLateral(u,x,LX,LY,LW,LH,SC,idx[k],tot[k],o);
     s+=`<g class="u" data-uid="${esc(u.uid)}"${_base!=null?` data-base="${n1(_base)}"`:''}>${inner}</g>`;
     idx[k]++;
@@ -568,7 +615,7 @@ function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
         s+=text(bx+depth/2,my,lbl.split(' ').slice(0,2).join(' '),7,m.col,{rot:-90});
         s+=cotaAlt(N?bx-10:bx+depth+18);
       } else {
-        const px=wall==='left'?LX+LW*0.08:LX+LW*0.92;
+        const px=wall==='left'?LX+LW*0.08:wall==='right'?LX+LW*0.92:x;   // suelto: donde está
         s+=rect(px-depth/2,my-uH/2,depth,uH,3,m.fill,m.col,1,' stroke-dasharray="3 3"');
         s+=cotaAlt(px+depth/2+14);
         s+= air ? arrow(px,my,px,my+Math.min(u.fa*SC,LH*0.5),AIR_IN,1.6) : arrow(px,my-uH/2,px,my-uH/2-26,AIR_OUT,1.8);
@@ -578,6 +625,11 @@ function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
     }
     case 'si_siroco':case 'si_central':{
       const wall=u.wall||'top', GAP=40, bw=Math.max(bW,20), bh=Math.max(bH,20);
+      if(wall==='free'){   // suelto (patio): apoyado en el piso, sin conducto automático
+        s+=rect(x-bw/2,LY+LH-bh,bw,bh,4,`url(#h_${u.cat})`,m.col,2);
+        s+=text(x,LY+LH-bh-9,lbl.split(' ').slice(0,2).join(' '),7,m.col);
+        break;
+      }
       let bx,by,wp;
       if(wall==='top')        {bx=x-bw/2;by=LY-GAP-bh;wp={x,y:LY};}
       else if(wall==='bottom'){bx=x-bw/2;by=LY+LH+GAP;wp={x,y:LY+LH};}
@@ -625,13 +677,14 @@ function defs(){
 function build(P,opts){
   opts=opts||{};
   const view=opts.view||P.vista||'plan';
-  const R=layout(P);
+  const R=opts.R||layout(P);   // opts.R: escala congelada mientras se arrastra algo
   const us=(P.units||[]).filter(u=>u.placed);
   let s=defs()+rect(0,0,VW,VH,0,'#fff');
   if(view==='lateral'){
     s+=lateral(P,us);
   } else {
     s+=roomPlan(R,opts.bg!==undefined?opts.bg:P.bg);
+    s+=sectoresPlan(P,R,opts.sel);                // sectores anexos pegados al local
     s+=ductosPlan(P,R,opts.sel);                  // los ductos van debajo de los equipos
     if(opts.ddraft) s+=ductoSVG(opts.ddraft,R,false,true);
     // primero los exteriores (detrás), después el resto; las etiquetas, arriba de todo
@@ -711,5 +764,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,build,toPNG,version:4};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,build,toPNG,version:6};
 })(window);

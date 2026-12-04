@@ -6,7 +6,7 @@
 <title>Cotizador Simple Clima v4</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="esquema-render.js?v=4"></script>
+<script src="esquema-render.js?v=6"></script>
 <style>
 :root{
   --v:#5188B8;--n:#2A4763;--go:#33557A;--gc:#F4F7FA;
@@ -2712,6 +2712,10 @@ function abrirEsquema(editId){
     amb:(amb&&amb.nombre)||('Ambiente '+(S.ambActivo+1)),
     eq:JSON.stringify(eq)
   });
+  // Sectores anexos (vestidores, depósitos…): el esquema los dibuja pegados al local para trazar el ducto
+  const _num=v=>parseFloat(String(v==null?'':v).replace(',','.'))||0;
+  const sec=((amb&&amb.sectores)||S.sectores||[]).map(sx=>({id:sx.id,nom:sx.nom||'',l:_num(sx.l),a:_num(sx.a),h:_num(sx.h)})).filter(sx=>sx.l>0&&sx.a>0);
+  params.set('sec',JSON.stringify(sec));
   if(editId) params.set('editId',editId);
   // El proyecto editable viaja por localStorage (misma página, puede pesar más que una URL)
   const _it=editId?S.esqUrls.find(x=>x.id===editId):null;
