@@ -675,6 +675,22 @@ function renderSelPanel(){
       <div class="norte-note" style="text-align:left">Arrastralo en el plano. Las medidas se cambian en el cotizador.</div>`;
     return;
   }
+  const u=P.units.find(x=>x.uid===SELECTED);
+  if(u&&u.placed&&VIEW==='plan'&&isWallCat(u)&&u.wall!=='ceiling'){
+    box.style.display='';
+    const suelto=u.wall==='free';
+    box.innerHTML=`<div class="sb-title" style="color:#b45309">⬚ ${esc(u.name.split(' ').slice(0,3).join(' '))}</div>
+      <div class="sp-dato">${suelto?(fueraDelLocal(u)?'Suelto, fuera del local':'Suelto, adentro con soporte'):`En la pared ${WALL_NAMES[u.wall]}`}</div>
+      ${suelto?`<div class="sp-row"><label>Giro (°)</label>
+          <button class="bgs" title="Girar 45° a la izquierda" onclick="girar('${u.uid}',-45)">⟲</button>
+          <input type="number" step="5" value="${Math.round(+u.rot||0)}" onchange="setRot('${u.uid}',this.value)">
+          <button class="bgs" title="Girar 45° a la derecha" onclick="girar('${u.uid}',45)">⟳</button></div>`:''}
+      <div class="sp-btns">${suelto
+        ?`<button class="bgb" onclick="volverPared('${u.uid}')">📌 Volver a la pared</button>`
+        :`<button class="bgb" title="Para ubicarlo en un patio, o adentro con soporte" onclick="soltar('${u.uid}')">🔓 Soltar de la pared</button>`}</div>
+      <div class="norte-note" style="text-align:left">${suelto?'Arrastralo a donde va, también afuera del local (patio). Tecla R: girar.':'Soltalo para ubicarlo en un patio o adentro con soporte.'}</div>`;
+    return;
+  }
   if(!el||VIEW!=='plan'){ box.style.display='none'; box.innerHTML=''; return; }
   box.style.display='';
   const L=f1(ER.pathLen(el.pts));
