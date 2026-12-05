@@ -19,6 +19,7 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
 .layout{display:flex;flex:1;overflow:hidden;}
 .sidebar{width:250px;background:#fff;border-right:1px solid var(--br);display:flex;flex-direction:column;overflow-y:auto;flex-shrink:0;}
 .sb-sec{border-bottom:1px solid #f0f0f0;padding:11px 12px;}
+.sidebar>*{flex-shrink:0;}   /* nada se aplasta: si no entra, se desplaza toda la barra */
 .sb-title{font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#bbb;margin-bottom:9px;}
 .dim-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:6px;}
 .dim-fld label{font-size:9px;font-weight:700;color:#888;text-transform:uppercase;display:block;margin-bottom:3px;}
@@ -215,7 +216,7 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
     <div class="norte-note" style="text-align:left;">Las flechas van a escala con el alcance de la ficha. Los avisos ⚠ de cobertura son solo para vos: no salen en la imagen.</div>
   </div>
 
-  <div class="sb-sec" style="flex:1;overflow-y:auto;">
+  <div class="sb-sec" id="eq_box">
     <div class="sb-title">❄️ Equipos</div>
     <div id="eq_list"></div>
   </div>
