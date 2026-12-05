@@ -640,21 +640,33 @@ function latEnd(u,P){
   const r=c==='long'?(u.wall==='left'?'ini':u.wall==='right'?'fin':null):(u.wall==='top'?'ini':u.wall==='bottom'?'fin':null);
   return r&&espejo(P)?(r==='ini'?'fin':'ini'):r;
 }
-// Sectores anexos que quedan a un costado sobre el eje del corte: [{z, a0, a1, h}]
+// Sectores anexos en el corte: [{z, a0, a1, h, nz, lado}]
+// Todos van a un costado del local (lado 'cost'), pegados y con su cota. nz: cuán cerca del que mira está
 function latSectores(P){
-  const c=corteDe(P), Lc=c==='trans'?(+P.room.ancho||6):(+P.room.largo||10), e=0.01;
-  return (P.sectores||[]).filter(x=>!x.oculto).map(z=>{
+  const c=corteDe(P), Lc=largoCorte(P), Lp=c==='trans'?(+P.room.largo||10):(+P.room.ancho||6), e=0.01;
+  const lejosCero=(c==='long')!==espejo(P), cerca=v=>lejosCero?v:-v;
+  const raw=(P.sectores||[]).filter(x=>!x.oculto).map(z=>{
     const d=secDims(z), b0=c==='trans'?(+z.y||0):(+z.x||0), b1=b0+(c==='trans'?d.h:d.w);
+    const p0=c==='trans'?(+z.x||0):(+z.y||0), p1=p0+(c==='trans'?d.w:d.h);
     const [a0,a1]=espejo(P)?[Lc-b1,Lc-b0]:[b0,b1];
-    return {z, a0, a1, h:+z.alto||(+P.room.alto||3)};
-  }).filter(s=>s.a1<=e||s.a0>=Lc-e);
+    return {z, a0, a1, w:a1-a0, cen:(a0+a1)/2, h:+z.alto||(+P.room.alto||3), nz:cerca((p0+p1)/2), lado:'cost'};
+  });
+  // Siempre en fila, pegados al local, cada uno con su ancho: del lado donde están en la planta
+  // (aunque en la planta queden uno detrás del otro, en la lateral se ven todos)
+  // los que en esta vista quedan detrás o delante del local van juntos a la derecha, en orden
+  const izq=raw.filter(s=>s.a1<=e).sort((p,q)=>q.cen-p.cen||q.nz-p.nz);
+  const orden=(p,q)=>p.cen-q.cen||q.nz-p.nz;
+  const der=[...raw.filter(s=>s.a0>=Lc-e).sort(orden), ...raw.filter(s=>s.a1>e&&s.a0<Lc-e).sort(orden)];
+  let x=Lc; der.forEach(s=>{ s.a0=x; s.a1=x+s.w; x=s.a1; });
+  x=0; izq.forEach(s=>{ s.a1=x; s.a0=x-s.w; x=s.a0; });
+  return raw;
 }
 // Geometría del corte: escala y ubicación, para que entre todo (local, sectores, equipos de afuera)
 function latLayout(P,us){
   const c=corteDe(P), Lc=c==='trans'?(+P.room.ancho||6):(+P.room.largo||10), H=+P.room.alto||3;
   let x0=0, x1=Lc, top=H;
-  const secs=latSectores(P);
-  secs.forEach(s=>{ x0=Math.min(x0,s.a0); x1=Math.max(x1,s.a1); top=Math.max(top,s.h); });
+  const todos=latSectores(P), secs=todos.filter(s=>s.lado==='cost'), otros=todos.filter(s=>s.lado!=='cost');
+  todos.forEach(s=>{ x0=Math.min(x0,s.a0); x1=Math.max(x1,s.a1); top=Math.max(top,s.h); });
   us.forEach(u=>{
     const end=latEnd(u,P), ext=isExternal(u);
     if(end){ const d=ext?1.2+(u.bodyW||1):(u.bodyH||0.5)+0.5;
@@ -672,7 +684,7 @@ function latLayout(P,us){
   const LX=ml+((VW-ml-mr)-Wm*SC)/2-x0*SC;
   const FY=VH-mb-bot*SC-((VH-mt-mb)-(top+bot)*SC)/2;           // piso
   const LY=FY-H*SC, LW=Lc*SC, LH=H*SC;
-  return {LX,LY,LW,LH,SC,FY,Lc,H,x0,x1,secs,mb,
+  return {LX,LY,LW,LH,SC,FY,Lc,H,x0,x1,secs,otros,mb,
     R:{x:LX,y:LY,w:LW,h:LH,SC,wm:Lc,hm:H,out:{top:0,bottom:0,left:0,right:0}}};
 }
 function lateral(P,us,opts){
@@ -684,13 +696,24 @@ function lateral(P,us,opts){
   // corte del arquitecto de fondo: el local y los sectores quedan solo como contorno encima
   const bg=bgLatDe(P), conBg=!!(bg&&bg.url);
   if(conBg){ const b=bgRect(bg,G.R); s+=`<image href="${bg.url}" x="${n1(b.x)}" y="${n1(b.y)}" width="${n1(b.w)}" height="${n1(b.h)}" preserveAspectRatio="none" opacity="${bg.op==null?0.35:bg.op}"/>`; }
-  // sectores anexos con su altura, pegados al local sobre el eje del corte
-  G.secs.forEach(({z,a0,a1,h})=>{
+  // Etiquetas de sectores: si dos caen en el mismo tramo (uno detrás del otro), se apilan en vez de pisarse
+  const usadas=[];
+  const etiqueta=(a0,a1,h,nom,extra)=>{
     const X=LX+a0*SC, W=(a1-a0)*SC, Y=FY-h*SC, fs=clamp(Math.min(W,h*SC)*0.12,8,12);
+    const k=usadas.filter(q=>Math.min(q[1],a1)-Math.max(q[0],a0)>0.5*Math.min(q[1]-q[0],a1-a0)).length;
+    usadas.push([a0,a1]);
+    const y=Y+Math.min(h*SC/2,26)+k*fs*2.5;
+    return text(X+W/2,y-fs*0.6,nom+(extra?' '+extra:''),fs,'#475569')
+          +text(X+W/2,y+fs*0.7,`alto ${fmtNum(h)} m`,Math.max(7,fs*0.85),'#64748b',{w:600});
+  };
+  // sectores pegados al local sobre el eje del corte: del más lejano al más cercano (el de adelante tapa)
+  const cost=[...G.secs].sort((p,q)=>p.nz-q.nz);
+  const tapado=sx=>cost.some(q=>q!==sx&&q.nz>sx.nz&&q.a0<=sx.a0+0.01&&q.a1>=sx.a1-0.01&&q.h>=sx.h-0.01);
+  cost.forEach(({a0,a1,h})=>{
+    const X=LX+a0*SC, W=(a1-a0)*SC, Y=FY-h*SC;
     s+=conBg?rect(X,Y,W,h*SC,0,'none','#64748b',1.2,' stroke-dasharray="6 4"'):rect(X,Y,W,h*SC,0,'#f1f5f9','#1a2030',2);
-    s+=text(X+W/2,Y+Math.min(h*SC/2,26)-fs*0.6,z.nom||'Sector anexo',fs,'#475569');
-    s+=text(X+W/2,Y+Math.min(h*SC/2,26)+fs*0.7,`alto ${fmtNum(h)} m`,Math.max(7,fs*0.85),'#64748b',{w:600});
   });
+  [...cost].reverse().forEach(sx=>{ s+=etiqueta(sx.a0,sx.a1,sx.h,sx.z.nom||'Sector anexo',tapado(sx)?'(detrás)':''); });
   const pisoX0=LX+Math.min(0,G.x0)*SC, pisoX1=LX+Math.max(Lc,G.x1)*SC;
   if(conBg) s+=rect(LX,LY,LW,LH,0,'none','#334155',1.5,' stroke-dasharray="8 5"');
   else {
@@ -699,9 +722,16 @@ function lateral(P,us,opts){
     for(let x=pisoX0;x<pisoX1;x+=14) s+=line(x,FY,x+10,FY+10,'#cbd5e1',1);
     s+=line(pisoX0,FY,pisoX1,FY,'#1a2030',1.5);
   }
+  // sectores detrás o delante del local (no quedan a un costado en esta vista): contorno punteado
+  [...G.otros].sort((p,q)=>q.nz-p.nz).forEach(sx=>{
+    const X=LX+sx.a0*SC, W=(sx.a1-sx.a0)*SC, Y=FY-sx.h*SC;
+    s+=rect(X,Y,W,sx.h*SC,0,'none','#94a3b8',1.3,' stroke-dasharray="7 4"');
+    s+=etiqueta(sx.a0,sx.a1,sx.h,sx.z.nom||'Sector anexo',sx.lado==='atras'?'(atrás)':'(adelante)');
+  });
   const fs=Math.max(11,Math.min(14,Math.round(SC*0.18)));
   // cotas: abajo el local y los sectores en cadena (y el total); a la izquierda, el alto
-  const ch=[[0,Lc],...G.secs.map(x=>[x.a0,x.a1])].sort((a,b)=>a[0]-b[0]);
+  const ch=[[0,Lc],...G.secs.map(x=>[x.a0,x.a1])].sort((a,b)=>a[0]-b[0])
+    .filter((r,i,arr)=>!arr.slice(0,i).some(q=>Math.abs(q[0]-r[0])<0.02&&Math.abs(q[1]-r[1])<0.02));
   ch.forEach(([a,b])=>{ s+=cota(LX+a*SC,FY+44,LX+b*SC,FY+44,fmtM(b-a),fs,false); });
   if(ch.length>1){ const a=ch[0][0], b=Math.max(...ch.map(i=>i[1])); s+=cota(LX+a*SC,FY+76,LX+b*SC,FY+76,'Total '+fmtM(b-a),fs,false); }
   s+=cota(Math.max(24,LX+G.x0*SC-34),LY,Math.max(24,LX+G.x0*SC-34),FY,fmtM(H),fs,true);
@@ -1005,5 +1035,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,build,imagenModo,imagenSVG,toPNG,version:11};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,build,imagenModo,imagenSVG,toPNG,version:12};
 })(window);
