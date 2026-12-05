@@ -6,7 +6,7 @@
 <title>Cotizador Simple Clima v4</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="esquema-render.js?v=8"></script>
+<script src="esquema-render.js?v=9"></script>
 <style>
 :root{
   --v:#5188B8;--n:#2A4763;--go:#33557A;--gc:#F4F7FA;
@@ -1768,7 +1768,7 @@ async function regenEsquemas(){
   if(typeof EsqRender==='undefined') return;
   const pend=(S.esqUrls||[]).filter(x=>x.source==='esquema'&&x.proj&&!x.url);
   for(const it of pend){
-    try{ it.url=await EsqRender.toPNG(EsqRender.build(it.proj).svg,2); }
+    try{ it.url=await EsqRender.toPNG(EsqRender.imagenSVG?EsqRender.imagenSVG(it.proj):EsqRender.build(it.proj).svg,2); }
     catch(e){ console.warn('[Esquema] No se pudo regenerar la imagen:',e.message); }
   }
   if(pend.length&&typeof renderEsqGallery==='function') renderEsqGallery();
@@ -2660,7 +2660,7 @@ function renderEsqGallery(){
         <img src="${img.url}" style="width:100%;max-height:130px;object-fit:contain;border-radius:4px;display:block;background:#fff;">
         <button onclick="removeEsq('${img.id}')" title="Quitar" style="position:absolute;top:3px;right:3px;background:#e74c3c;color:#fff;border:none;border-radius:3px;width:19px;height:19px;cursor:pointer;font-size:11px;line-height:1;padding:0;">✕</button>
         ${img.source==='esquema'?`<button onclick="abrirEsquema('${img.id}')" title="Editar en el esquematizador" style="position:absolute;top:3px;right:26px;background:var(--v);color:#fff;border:none;border-radius:3px;padding:2px 6px;cursor:pointer;font-size:9px;font-weight:700;line-height:19px;">✏ editar</button>`:''}
-        <div style="position:absolute;bottom:3px;left:4px;background:rgba(0,0,0,.45);color:#fff;font-size:8px;font-weight:700;padding:1px 5px;border-radius:2px;">${img.source==='esquema'?'ESQUEMA':'FOTO'}</div>
+        <div style="position:absolute;bottom:3px;left:4px;background:rgba(0,0,0,.45);color:#fff;font-size:8px;font-weight:700;padding:1px 5px;border-radius:2px;">${img.source==='esquema'?'ESQUEMA'+(img.proj&&img.proj.amb?' · '+String(img.proj.amb).replace(/[<>&"]/g,''):''):'FOTO'}</div>
       </div>
       <div style="display:flex;align-items:center;gap:5px;">
         <label style="font-size:9px;font-weight:700;color:#888;text-transform:uppercase;white-space:nowrap;">Pie:</label>
@@ -2687,44 +2687,56 @@ function getEqCat(id){
   if(id.startsWith('ext_siroco')) return 'ext_si';
   return 'ext_exa';
 }
+// Nombre que el esquema usa para cada ambiente
+function _ambNom(i){ const a=S.ambientes[i]; return (a&&a.nombre)||('Ambiente '+(i+1)); }
+// ¿De qué ambiente es este esquema? Por el id guardado en el proyecto; los viejos, por el nombre. -1 = no se sabe
+function _ambDeEsq(it){
+  const p=it&&it.proj; if(!p) return -1;
+  if(p.ambId){ const i=(S.ambientes||[]).findIndex(a=>a.id===p.ambId); if(i>=0) return i; }
+  return (S.ambientes||[]).findIndex((a,i)=>_ambNom(i)===(p.amb||''));
+}
 function abrirEsquema(editId){
-  // "Generar esquema" con un esquema de este ambiente ya hecho: se reabre ese (si no, se perdía lo acomodado)
-  if(!editId){
-    const _ambN=(S.ambientes[S.ambActivo]&&S.ambientes[S.ambActivo].nombre)||('Ambiente '+(S.ambActivo+1));
-    const _prev=(S.esqUrls||[]).filter(x=>x.source==='esquema'&&x.proj&&(x.proj.amb||'')===_ambN).pop();
-    if(_prev&&confirm('Ya hay un esquema de "'+_ambN+'".\n\nAceptar = abrirlo para seguir editándolo\nCancelar = hacer uno nuevo desde cero')) editId=_prev.id;
-  }
   // Las cantidades que se ven en pantalla (S.qi / S.qe) recién pasan al ambiente al cambiar de
   // ambiente u opción: se guardan ahora para que el esquema traiga lo que está cargado.
   if(typeof saveAmbState==='function') saveAmbState();
-  const amb=S.ambientes[S.ambActivo];
-  const largo=parseFloat(document.getElementById('d_l').value)||0;
-  const ancho=parseFloat(document.getElementById('d_a').value)||0;
-  const alto=parseFloat(document.getElementById('d_at').value)||0;
-  const eq=[];
-  const _aqi=amb?ambQi(amb):S.qi, _aqe=amb?ambQe(amb):S.qe;
-  // Portátiles complementarios del proyecto: no son de un ambiente; van si hay un solo ambiente
-  const _qpt=(S.ambientes||[]).length<=1?(S.qpt_proj||{}):{};
-  allEqs().forEach(e=>{
-    const q=((_aqi[e.id])||0)+((_qpt[e.id])||0);
-    if(q>0) eq.push({id:e.id, m:e.n, q, cat:getEqCat(e.id), fa:parseFloat(e.fa)||0}); // fa = alcance de la flecha de aire (ficha)
-  });
-  EXT_BASE.forEach(e=>{
-    const q=(_aqe[e.id])||0;
-    if(q>0) eq.push({id:e.id, m:e.n, q, cat:getEqCat(e.id)});
-  });
-  const params=new URLSearchParams({
-    largo:largo||5, ancho:ancho||4, alto:alto||2.8,
-    amb:(amb&&amb.nombre)||('Ambiente '+(S.ambActivo+1)),
-    eq:JSON.stringify(eq)
-  });
-  // Sectores anexos (vestidores, depósitos…): el esquema los dibuja pegados al local para trazar el ducto
-  const _num=v=>parseFloat(String(v==null?'':v).replace(',','.'))||0;
-  const sec=((amb&&amb.sectores)||S.sectores||[]).map(sx=>({id:sx.id,nom:sx.nom||'',l:_num(sx.l),a:_num(sx.a),h:_num(sx.h)})).filter(sx=>sx.l>0&&sx.a>0);
-  params.set('sec',JSON.stringify(sec));
+  // "Generar esquema" con un esquema de este ambiente ya hecho: se ofrece reabrir ese
+  if(!editId){
+    const _prev=(S.esqUrls||[]).filter(x=>x.source==='esquema'&&x.proj&&_ambDeEsq(x)===S.ambActivo).pop();
+    if(_prev&&confirm('Ya hay un esquema de "'+_ambNom(S.ambActivo)+'".\n\nAceptar = abrirlo para seguir editándolo\nCancelar = hacer uno nuevo desde cero')) editId=_prev.id;
+  }
+  const _it=editId?S.esqUrls.find(x=>x.id===editId):null;
+  // Cada esquema se ajusta con los datos de SU ambiente, no del que está abierto en pantalla
+  const idx=_it?_ambDeEsq(_it):S.ambActivo;
+  const params=new URLSearchParams();
+  if(idx>=0){
+    const amb=S.ambientes[idx];
+    const _num=v=>parseFloat(String(v==null?'':v).replace(',','.'))||0;
+    const eq=[];
+    const _aqi=amb?ambQi(amb):S.qi, _aqe=amb?ambQe(amb):S.qe;
+    // Portátiles complementarios del proyecto: no son de un ambiente; van si hay un solo ambiente
+    const _qpt=(S.ambientes||[]).length<=1?(S.qpt_proj||{}):{};
+    allEqs().forEach(e=>{
+      const q=((_aqi[e.id])||0)+((_qpt[e.id])||0);
+      if(q>0) eq.push({id:e.id, m:e.n, q, cat:getEqCat(e.id), fa:parseFloat(e.fa)||0}); // fa = alcance de la flecha de aire (ficha)
+    });
+    EXT_BASE.forEach(e=>{
+      const q=(_aqe[e.id])||0;
+      if(q>0) eq.push({id:e.id, m:e.n, q, cat:getEqCat(e.id)});
+    });
+    params.set('largo',_num(amb&&amb.d_l)||5); params.set('ancho',_num(amb&&amb.d_a)||4); params.set('alto',_num(amb&&amb.d_at)||2.8);
+    params.set('amb',_ambNom(idx));
+    if(amb&&amb.id) params.set('ambId',amb.id);
+    params.set('eq',JSON.stringify(eq));
+    // Sectores anexos (vestidores, depósitos…): el esquema los dibuja pegados al local para trazar el ducto
+    const sec=((amb&&amb.sectores)||[]).map(sx=>({id:sx.id,nom:sx.nom||'',l:_num(sx.l),a:_num(sx.a),h:_num(sx.h)})).filter(sx=>sx.l>0&&sx.a>0);
+    params.set('sec',JSON.stringify(sec));
+  } else {
+    // el ambiente de este esquema ya no está (o cambió de nombre): se abre tal cual quedó, sin tocarle equipos ni medidas
+    params.set('amb',(_it.proj&&_it.proj.amb)||'');
+    showToast('Este esquema no coincide con ningún ambiente: se abre como quedó');
+  }
   if(editId) params.set('editId',editId);
   // El proyecto editable viaja por localStorage (misma página, puede pesar más que una URL)
-  const _it=editId?S.esqUrls.find(x=>x.id===editId):null;
   const _hand=p=>localStorage.setItem('sc_esq_edit', JSON.stringify({editId:editId||null, proj:p||null}));
   try{ _hand(_it&&_it.proj); }
   catch(e){ // sin lugar para el plano de fondo: va el esquema sin la imagen del plano (el editor avisa)
@@ -4125,12 +4137,35 @@ function _applyForm(fd){
   if(g('chk_com'))g('com_box').style.display=g('chk_com').checked?'flex':'none';
   togDesc&&togDesc();togComPt&&togComPt();togDescPt&&togDescPt();
 }
-async function saveCurrentBudget(){
+// Guardar: si el presupuesto ya está guardado (o se abrió de la lista), se elige entre
+// actualizar ese mismo o guardar uno nuevo a partir de este (con número nuevo).
+function saveCurrentBudget(){
+  if(!S._budgetId){ _guardarPresupuesto('nuevo'); return; }
+  const nom=String(S._budgetName||'').replace(/[<>&"]/g,'');
+  let m=document.getElementById('modal_guardar');
+  if(!m){ m=document.createElement('div'); m.id='modal_guardar'; m.className='modal-overlay'; m.onclick=e=>{ if(e.target===m) m.style.display='none'; }; document.body.appendChild(m); }
+  m.innerHTML=`<div class="modal-box" style="max-width:420px;">
+    <div class="modal-hdr"><h3>💾 Guardar presupuesto</h3><button class="modal-close" onclick="document.getElementById('modal_guardar').style.display='none'">✕</button></div>
+    <div class="modal-body">
+      <div style="font-size:11px;color:#666;margin-bottom:12px;">Estás trabajando sobre <b>${nom}</b></div>
+      <button class="btn btn-v" style="width:100%;justify-content:center;margin-bottom:8px;" onclick="document.getElementById('modal_guardar').style.display='none';_guardarPresupuesto('actualizar')">💾 Guardar los cambios en este</button>
+      <button class="btn btn-n" style="width:100%;justify-content:center;" onclick="document.getElementById('modal_guardar').style.display='none';_guardarPresupuesto('nuevo')">📄 Guardar como presupuesto nuevo</button>
+      <div style="font-size:10px;color:#999;margin-top:10px;">El nuevo arranca de este, con número de presupuesto nuevo. El original queda como estaba.</div>
+    </div></div>`;
+  m.style.display='flex';
+}
+async function _guardarPresupuesto(modo){
   const esAl=S.modo==='al';
   const _cli=esAl?(_alqVal('al_cliente')||'Sin nombre'):clienteNom('Sin nombre');
   const def=(esAl?'Alquiler — ':'')+_cli+' — '+new Date().toLocaleDateString('es-AR');
-  const name=prompt('Nombre del presupuesto:',def);if(name===null)return;
-  const nm=name.trim()||def;
+  const actualizar=modo==='actualizar'&&!!S._budgetId;
+  let nm=S._budgetName||def;
+  if(!actualizar){
+    const name=prompt('Nombre del presupuesto:',def);if(name===null)return;
+    nm=name.trim()||def;
+    // uno nuevo a partir de otro ya guardado: lleva número propio
+    if(S._budgetId){ ['cl_r','pt_r','al_nro'].forEach(k=>{ const el=document.getElementById(k); if(el) el.value=''; }); }
+  }
   saveAmbState();
   // Numeración automática P-AAAA-NNN / PP-AAAA-NNN si el campo referencia está vacío
   const refEl=document.getElementById('cl_r');
@@ -4157,7 +4192,7 @@ async function saveCurrentBudget(){
       ptRefEl.value='PP-'+yr+'-'+String(max+1).padStart(3,'0');
     }
   }catch(e){}
-  const id='b'+Date.now();
+  const id=actualizar?S._budgetId:'b'+Date.now();
   const snap={id,name:nm,clientName:esAl?_cli:clienteNom('—'),ref:esAl?(alRefEl.value||''):(document.getElementById('cl_r').value||''),
     tipo:esAl?'alquiler':(S.modo==='pt'?'portatil':'proyecto'),
     alqCfg:_clone(ALQ),
@@ -4171,7 +4206,8 @@ async function saveCurrentBudget(){
     ptPrices:typeof PROJ_PT_PRICES!=='undefined'?JSON.parse(JSON.stringify(PROJ_PT_PRICES)):{}};
   try{
     await _cloudSave(id,snap);
-    showToast(_db?'☁️ Guardado en la nube':'💾 Presupuesto guardado');
+    S._budgetId=id; S._budgetName=nm;
+    showToast((actualizar?'💾 Cambios guardados':(_db?'☁️ Guardado en la nube':'💾 Presupuesto guardado'))+' · '+nm);
     renderBudgetList();
   }catch(e){alert('Error al guardar: '+e.message);}
 }
@@ -4209,6 +4245,7 @@ async function loadBudget(id){
   const cbna=document.getElementById('cotiz_bna');if(cbna)cbna.value=S.cotizBNA||'';
   calcEco&&calcEco();
   if(st.modo)setMode(st.modo);
+  S._budgetId=b.id||id; S._budgetName=b.name;   // al guardar, se puede actualizar este mismo
   closeGestor();showToast('✅ Cargado: '+b.name);schedulePreviewUpdate();
 }
 async function renameBudget(id){
@@ -4216,13 +4253,14 @@ async function renameBudget(id){
   const b=entries.find(x=>x.id===id);if(!b)return;
   const name=prompt('Nuevo nombre:',b.name);if(!name||!name.trim())return;
   await _cloudRename(id,name.trim());
+  if(S._budgetId===id) S._budgetName=name.trim();
   renderBudgetList();
 }
 async function deleteBudget(id){
   const entries=await _cloudGetAll();
   const b=entries.find(x=>x.id===id);if(!b)return;
   if(!confirm('¿Eliminar "'+b.name+'"?'))return;
-  await _cloudDelete(id);renderBudgetList();showToast('🗑 Eliminado');
+  await _cloudDelete(id);if(S._budgetId===id){S._budgetId=null;S._budgetName='';}renderBudgetList();showToast('🗑 Eliminado');
 }
 async function renderBudgetList(){
   const list=document.getElementById('budget_list');if(!list)return;

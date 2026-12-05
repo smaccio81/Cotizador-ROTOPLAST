@@ -759,7 +759,7 @@ function build(P,opts){
     const sx=lado==='left'?R.x+R.w-gridBarPx(R.SC):R.x;
     s+=scaleBar(sx,Math.min(VH-16,R.y+R.h+R.out.bottom+18),R.SC);
   }
-  s+=(view==="lateral"?"":compass(P))+balance(us,lado,P);
+  s+=(view==="lateral"?"":compass(P))+(opts.sinBalance?'':balance(us,lado,P));
   if(P.amb) s+=text(16,22,P.amb+(view==='lateral'?' — vista lateral':' — planta'),12,'#0D1B2E',{anchor:'start',halo:false});
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${VH}" width="${VW}" height="${VH}">${s}</svg>`;
   return {inner:s, svg, R, RL:view==='lateral'?LAT:null, W:VW, H:VH};
@@ -791,15 +791,25 @@ function fontCSS(){
   return _fontCSS;
 }
 // SVG → PNG (dataURL). El fondo queda blanco.
+// Imagen para el presupuesto: planta, vista lateral o las dos (una arriba de la otra).
+// P.imagen: 'plan' | 'lateral' | 'ambas'; los proyectos viejos usan la vista en la que quedaron.
+function imagenModo(P){ return P.imagen||(P.vista==='lateral'?'lateral':'plan'); }
+function imagenSVG(P){
+  const modo=imagenModo(P);
+  if(modo!=='ambas') return build(P,{view:modo}).svg;
+  const a=build(P,{view:'plan'}).inner, b=build(P,{view:'lateral',sinBalance:true}).inner;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${VH*2}" width="${VW}" height="${VH*2}">${a}<g transform="translate(0,${VH})">${b}</g>${line(40,VH,VW-40,VH,'#cbd5e1',1,'6 5')}</svg>`;
+}
 async function toPNG(svg,scale){
   scale=scale||2;
+  const vb=/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/.exec(svg), W=vb?+vb[1]:VW, H=vb?+vb[2]:VH;
   const css=await fontCSS();
   if(css) svg=svg.replace(/(<svg[^>]*>)/,`$1<style>${css}</style>`);
   return new Promise((res,rej)=>{
     const img=new Image();
     img.onload=()=>{
       try{
-        const c=document.createElement('canvas'); c.width=VW*scale; c.height=VH*scale;
+        const c=document.createElement('canvas'); c.width=W*scale; c.height=H*scale;
         const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
         x.drawImage(img,0,0,c.width,c.height);
         res(c.toDataURL('image/png'));
@@ -810,5 +820,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,build,toPNG,version:8};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,build,imagenModo,imagenSVG,toPNG,version:9};
 })(window);
