@@ -545,7 +545,7 @@ function cotaSVG(el,R,sel,borrador){
 }
 // Equipos de conducto (Siroco, central, techo) que tienen un ducto saliendo de su boca
 function conDucto(P,R,us){
-  const set=new Set(), ds=(P.elems||[]).filter(e=>e.type==='ducto'&&e.kind!=='agua'&&(e.pts||[]).length>=2);
+  const set=new Set(), ds=(P.elems||[]).filter(e=>e.type==='ducto'&&!e.lat&&e.kind!=='agua'&&(e.pts||[]).length>=2);
   if(!ds.length) return set;
   us.filter(u=>u.cat==='si_siroco'||u.cat==='si_central'||u.cat==='tc'||u.cat==='pw').forEach(u=>{
     const q=unitPos(u,R), mx=(q.x-R.x)/R.SC, my=(q.y-R.y)/R.SC, tol=Math.max(0.4,(u.bodyW||1)/2);
@@ -553,16 +553,18 @@ function conDucto(P,R,us){
   });
   return set;
 }
-function ductosPlan(P,R,sel){ return (P.elems||[]).filter(e=>e.type==='ducto').map(e=>ductoSVG(e,R,e.id===sel)).join(''); }
+// lat: elementos del corte lateral (e.lat) o de la planta
+const deVista=(e,lat)=>!!e.lat===!!lat;
+function ductosPlan(P,R,sel,lat){ return (P.elems||[]).filter(e=>e.type==='ducto'&&deVista(e,lat)).map(e=>ductoSVG(e,R,e.id===sel)).join(''); }
 // Manijas de los puntos del elemento seleccionado (solo en el editor)
 function manijasPts(el,R,hs){
   if(!el||!el.pts) return '';
   return el.pts.map((p,i)=>`<rect data-vh="${i}" data-eid="${esc(el.id)}" x="${n1(R.x+p.x*R.SC-hs/2)}" y="${n1(R.y+p.y*R.SC-hs/2)}" width="${n1(hs)}" height="${n1(hs)}" fill="#fff" stroke="#ca8a04" stroke-width="2" style="cursor:move"><title>Arrastrá el punto · doble clic lo borra</title></rect>`).join('');
 }
 
-function elemsPlan(P,R,sel){
+function elemsPlan(P,R,sel,lat){
   let s='';
-  (P.elems||[]).forEach(el=>{
+  (P.elems||[]).filter(e=>deVista(e,lat)).forEach(el=>{
     const on=el.id===sel;
     if(el.type==='cota') s+=cotaSVG(el,R,on);
     else if(el.type==='arrow'){
@@ -575,135 +577,207 @@ function elemsPlan(P,R,sel){
   return s;
 }
 
-/* ── Vista lateral (corte Norte → Sur) ──────────────────────────────────────── */
-// Alto del equipo visto de costado (m) y altura de montaje por defecto (m del piso a la base)
+/* ── Vista lateral: corte a escala ──────────────────────────────────────────────
+   P.corte: 'long' (a lo largo: el eje horizontal es el largo del local, como en planta)
+            'trans' (a lo ancho: el eje horizontal es el ancho).
+   Cada equipo se ubica en el corte donde está en planta (proporcional); se puede correr en el
+   corte sin tocar la planta: u.lx_long / u.lx_trans (m desde la pared de inicio).
+   Los sectores anexos que quedan a un costado sobre el eje del corte se dibujan con su altura.
+   Elementos propios del corte (texto, flechas, ductos, cotas): P.elems con lat:true, en metros
+   desde la esquina superior izquierda del local en el corte (y hacia abajo). */
 const altoEquipo=u=>Math.max(u.apH||0,u.apW||0,0.3);
 const altDefault=(u,alto)=>Math.round(Math.max(0,alto*0.62-altoEquipo(u)/2)*10)/10;
-let _base=null;  // altura de montaje del último equipo dibujado en lateral (se marca en su grupo)
-let LAT=null;   // geometría de la última vista lateral (el editor la usa para arrastrar alturas)
-function lateral(P,us){
-  const o={verAlc:P.verAlcance!==false};
-  const L=+P.room.largo||10, H=+P.room.alto||3;
-  const dN=us.filter(u=>u.wall==='top'&&['pw','ext_exa'].includes(u.cat)).reduce((m,u)=>Math.max(m,u.bodyH),0);
-  const dS=us.filter(u=>u.wall==='bottom'&&['pw','ext_exa'].includes(u.cat)).reduce((m,u)=>Math.max(m,u.bodyH),0);
-  const mt=110, mb=70;
-  const sc0=Math.min((VW-150)/L,(VH-mt-mb)/H);
-  const ml=Math.max(90,dN*sc0+20), mr=Math.max(60,dS*sc0+20);
-  const maxW=VW-ml-mr, maxH=VH-mt-mb, SC=Math.min(maxW/L,maxH/H);
-  const LW=L*SC, LH=H*SC, LX=ml+(maxW-LW)/2, LY=mt+(maxH-LH)/2;
-  LAT={LX,LY,LW,LH,SC};
+let LAT=null;   // geometría de la última vista lateral (el editor la usa para arrastrar)
+const corteDe=P=>P.corte==='trans'?'trans':'long';
+// Posición en planta, en metros
+function posPlanM(u,P){
+  const L=+P.room.largo||10, A=+P.room.ancho||6;
+  if(suelto(u)) return {x:+u.mx||0, y:+u.my||0};
+  if(onWall(u)){ const t=u.t==null?0.5:+u.t;
+    switch(u.wall){ case 'top': return {x:t*L,y:0}; case 'bottom': return {x:t*L,y:A}; case 'left': return {x:0,y:t*A}; default: return {x:L,y:t*A}; } }
+  return {x:(u.fx==null?0.5:+u.fx)*L, y:(u.fy==null?0.5:+u.fy)*A};
+}
+// Posición sobre el eje del corte (m). propia: true si se corrió a mano en el corte
+function latPos(u,P){
+  const c=corteDe(P), k='lx_'+c;
+  if(u[k]!=null&&u[k]!=='') return {a:+u[k], propia:true};
+  const q=posPlanM(u,P); return {a:c==='trans'?q.y:q.x, propia:false};
+}
+// ¿Está en una de las dos paredes que corta el corte? 'ini' (izquierda) | 'fin' (derecha) | null
+function latEnd(u,P){
+  if(!onWall(u)) return null;
+  const c=corteDe(P);
+  if(c==='long') return u.wall==='left'?'ini':u.wall==='right'?'fin':null;
+  return u.wall==='top'?'ini':u.wall==='bottom'?'fin':null;
+}
+// Sectores anexos que quedan a un costado sobre el eje del corte: [{z, a0, a1, h}]
+function latSectores(P){
+  const c=corteDe(P), Lc=c==='trans'?(+P.room.ancho||6):(+P.room.largo||10), e=0.01;
+  return (P.sectores||[]).filter(x=>!x.oculto).map(z=>{
+    const d=secDims(z), a0=c==='trans'?(+z.y||0):(+z.x||0), a1=a0+(c==='trans'?d.h:d.w);
+    return {z, a0, a1, h:+z.alto||(+P.room.alto||3)};
+  }).filter(s=>s.a1<=e||s.a0>=Lc-e);
+}
+// Geometría del corte: escala y ubicación, para que entre todo (local, sectores, equipos de afuera)
+function latLayout(P,us){
+  const c=corteDe(P), Lc=c==='trans'?(+P.room.ancho||6):(+P.room.largo||10), H=+P.room.alto||3;
+  let x0=0, x1=Lc, top=H;
+  const secs=latSectores(P);
+  secs.forEach(s=>{ x0=Math.min(x0,s.a0); x1=Math.max(x1,s.a1); top=Math.max(top,s.h); });
+  us.forEach(u=>{
+    const end=latEnd(u,P), ext=isExternal(u);
+    if(end){ const d=ext?1.2+(u.bodyW||1):(u.bodyH||0.5)+0.5;
+      if(end==='ini') x0=Math.min(x0,-d); else x1=Math.max(x1,Lc+d); }
+    else { const a=latPos(u,P).a, w=(u.bodyW||1)/2+0.3; x0=Math.min(x0,a-w); x1=Math.max(x1,a+w); }
+    if(ext&&u.hM!=null&&u.hM!=='') top=Math.max(top,+u.hM+(u.bodyH||1));
+  });
+  const ml=96, mr=50, mt=110, mb=secs.length?128:96;
+  const Wm=x1-x0, SC=Math.min((VW-ml-mr)/Wm,(VH-mt-mb)/top);
+  const LX=ml+((VW-ml-mr)-Wm*SC)/2-x0*SC;
+  const FY=VH-mb-((VH-mt-mb)-top*SC)/2;           // piso
+  const LY=FY-H*SC, LW=Lc*SC, LH=H*SC;
+  return {LX,LY,LW,LH,SC,FY,Lc,H,x0,x1,secs,mb,
+    R:{x:LX,y:LY,w:LW,h:LH,SC,wm:Lc,hm:H,out:{top:0,bottom:0,left:0,right:0}}};
+}
+function lateral(P,us,opts){
+  opts=opts||{};
+  const o={verAlc:P.verAlcance!==false, conDucto:conDucto(P,layout(P),us)};
+  const G=latLayout(P,us), {LX,LY,LW,LH,SC,FY,Lc,H}=G, c=corteDe(P);
+  LAT={LX,LY,LW,LH,SC,FY,Lc,corte:c};
   let s='';
+  // sectores anexos con su altura, pegados al local sobre el eje del corte
+  G.secs.forEach(({z,a0,a1,h})=>{
+    const X=LX+a0*SC, W=(a1-a0)*SC, Y=FY-h*SC, fs=clamp(Math.min(W,h*SC)*0.12,8,12);
+    s+=rect(X,Y,W,h*SC,0,'#f1f5f9','#1a2030',2);
+    s+=text(X+W/2,Y+Math.min(h*SC/2,26)-fs*0.6,z.nom||'Sector anexo',fs,'#475569');
+    s+=text(X+W/2,Y+Math.min(h*SC/2,26)+fs*0.7,`alto ${fmtNum(h)} m`,Math.max(7,fs*0.85),'#64748b',{w:600});
+  });
   s+=rect(LX,LY,LW,LH,0,'#f8fafc','#1a2030',3);
   for(let x=LX;x<LX+LW;x+=20) s+=line(x,LY,x-12,LY-12,'#cbd5e1',1);
-  for(let x=LX;x<LX+LW;x+=14) s+=line(x,LY+LH,x+10,LY+LH+10,'#cbd5e1',1);
+  const pisoX0=LX+Math.min(0,G.x0)*SC, pisoX1=LX+Math.max(Lc,G.x1)*SC;
+  for(let x=pisoX0;x<pisoX1;x+=14) s+=line(x,FY,x+10,FY+10,'#cbd5e1',1);
+  s+=line(pisoX0,FY,pisoX1,FY,'#1a2030',1.5);
   const fs=Math.max(11,Math.min(14,Math.round(SC*0.18)));
-  s+=cota(LX,LY+LH+44,LX+LW,LY+LH+44,fmtM(L),fs,false);   // abajo: arriba van los equipos de techo
-  s+=cota(LX-ml+30,LY,LX-ml+30,LY+LH,fmtM(H),fs,true);
-  if(!P.sinNorte) s+=text(LX+26,LY+12,wallName(P,'top').toUpperCase(),8,'#94a3b8')+text(LX+LW-26,LY+12,wallName(P,'bottom').toUpperCase(),8,'#94a3b8');
+  // cotas: abajo el local y los sectores en cadena (y el total); a la izquierda, el alto
+  const ch=[[0,Lc],...G.secs.map(x=>[x.a0,x.a1])].sort((a,b)=>a[0]-b[0]);
+  ch.forEach(([a,b])=>{ s+=cota(LX+a*SC,FY+44,LX+b*SC,FY+44,fmtM(b-a),fs,false); });
+  if(ch.length>1){ const a=ch[0][0], b=Math.max(...ch.map(i=>i[1])); s+=cota(LX+a*SC,FY+76,LX+b*SC,FY+76,'Total '+fmtM(b-a),fs,false); }
+  s+=cota(Math.max(24,LX+G.x0*SC-34),LY,Math.max(24,LX+G.x0*SC-34),FY,fmtM(H),fs,true);
+  const wIni=c==='long'?'left':'top', wFin=c==='long'?'right':'bottom';
+  if(!P.sinNorte) s+=text(LX+26,LY+12,wallName(P,wIni).toUpperCase(),8,'#94a3b8')+text(LX+LW-26,LY+12,wallName(P,wFin).toUpperCase(),8,'#94a3b8');
+  s+=ductosPlan(P,G.R,opts.sel,true);
+  // equipos: los de las paredes cortadas, de perfil; el resto, de frente donde están
   const idx={}, tot={};
-  us.forEach(u=>{ const k=u.wall||('f'+u.uid); tot[k]=(tot[k]||0)+1; });
+  us.forEach(u=>{ const k=latEnd(u,P)||('f'+u.uid); tot[k]=(tot[k]||0)+1; });
   us.forEach(u=>{
-    const k=u.wall||('f'+u.uid); idx[k]=idx[k]||0;
-    const x=LX+LW*clamp(planFrac(u,L),suelto(u)?-0.08:0.05,suelto(u)?1.08:0.95);
-    _base=null; const inner=unitLateral(u,x,LX,LY,LW,LH,SC,idx[k],tot[k],o);
-    s+=`<g class="u" data-uid="${esc(u.uid)}"${_base!=null?` data-base="${n1(_base)}"`:''}>${inner}</g>`;
+    const end=latEnd(u,P), k=end||('f'+u.uid); idx[k]=idx[k]||0;
+    const lp=latPos(u,P), x=LX+lp.a*SC;
+    const r=unitLateral(u,x,end,G,idx[k],tot[k],o,P);
+    const on=u.uid===opts.sel;
+    s+=`<g class="u" data-uid="${esc(u.uid)}"${r.base!=null?` data-base="${n1(r.base)}"`:''}${r.lx?` data-lx="${n1(lp.a)}"`:''}${on?' filter="url(#selGlow)"':''}>${r.s}</g>`;
     idx[k]++;
   });
-  s+=scaleBar(LX+LW-(SC>80?1:SC>30?2:SC>15?5:SC>6?10:20)*SC,LY+LH+70,SC);
+  s+=elemsPlan(P,G.R,opts.sel,true);
+  s+=scaleBar(LX+LW-(SC>80?1:SC>30?2:SC>15?5:SC>6?10:20)*SC,FY+(G.secs.length?104:70),SC);
   return s;
 }
-function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
-  o=o||{};
-  const m=PAL[u.cat]||PAL.pw, bW=Math.min(u.bodyW*SC,LW*0.18), bH=u.bodyH*SC;
+// Un equipo en el corte. Devuelve {s, base (altura de montaje si se puede subir/bajar), lx (si se puede correr)}
+function unitLateral(u,x,end,G,i,n,o,P){
+  const {LX,LY,LW,LH,SC,FY,Lc,H}=G;
+  const m=PAL[u.cat]||PAL.pw, bW=Math.min(u.bodyW*SC,LW*0.3), bH=u.bodyH*SC;
   const lbl=u.name.replace('Extractor ','').replace(' Touch','').replace(' Std','');
-  let s='';
+  const lbl2=lbl.split(' ').slice(0,2).join(' ');
+  let s='', base=null, lx=false;
   switch(u.cat){
     case 'tc':{
+      lx=true;
       s+=rect(x-bW/2,LY-bH,bW,bH,3,`url(#h_tc)`,m.col,1.5);
       const r=Math.min(u.apR>0?u.apR*SC:bW*0.3,bW*0.45,18);
       s+=rect(x-r,LY-2,2*r,6,1,m.col);
       const fa=LH*0.6;
-      if(!u.sinFlecha) s+=arrow(x,LY+6,x,LY+6+fa,AIR_IN,2)+arrow(x-r,LY+6,x-r-fa*0.35,LY+6+fa*0.8,AIR_IN,1.6)+arrow(x+r,LY+6,x+r+fa*0.35,LY+6+fa*0.8,AIR_IN,1.6);
+      if(!u.sinFlecha&&!(o.conDucto&&o.conDucto.has(u.uid))) s+=arrow(x,LY+6,x,LY+6+fa,AIR_IN,2)+arrow(x-r,LY+6,x-r-fa*0.35,LY+6+fa*0.8,AIR_IN,1.6)+arrow(x+r,LY+6,x+r+fa*0.35,LY+6+fa*0.8,AIR_IN,1.6);
       s+=text(x,LY-bH-9,u.name.replace('Techo','').trim(),8,m.col);
       break;
     }
     case 'pw':case 'ext_exa':{
-      const wall=u.wall||(u.cat==='pw'?'top':'bottom');
-      const depth=Math.max(bH,6), uHm=altoEquipo(u), uH=uHm*SC, Hm=LH/SC;
-      // Altura de montaje: hM = metros del piso a la base del equipo. Sin dato: la de siempre
-      // (centro al 62% del alto), escalonando si hay varios en la misma pared.
-      const sp=uH+10, desf=(i*sp-(n-1)*sp/2)/SC;
-      const base=clamp(u.hM!=null&&u.hM!==''?+u.hM:altDefault(u,Hm)-desf, 0, Math.max(0,Hm-uHm));
-      const my=LY+LH-base*SC-uH/2;
-      if(wall!=='ceiling') _base=base;
       const air=u.cat==='pw';
-      // cota de altura: del piso a la base del equipo
-      const cotaAlt=(cx)=>{ if(base<0.2) return ''; const y1=LY+LH, y2=my+uH/2, c='#64748b';
-        return line(cx,y1,cx,y2,c,0.9,'3 2')+line(cx-4,y2,cx+4,y2,c,1.2)+line(cx-4,y1,cx+4,y1,c,1.2)
-          +text(cx-7,(y1+y2)/2,`${fmtNum(base)} m`,8,c,{rot:-90,w:700}); };
-      if(wall==='ceiling'){
-        const w2=Math.min(u.bodyW*SC,LW*0.15), ap=Math.max(u.apW,u.apH)*SC;
+      if(u.wall==='ceiling'){   // extractor en el techo (con adaptador)
+        lx=true;
+        const w2=Math.min(u.bodyW*SC,LW*0.15), depth=Math.max(bH,6), ap=Math.max(u.apW,u.apH)*SC;
         s+=rect(x-w2/2,LY-depth,w2,depth,3,m.fill,m.col,1.5)+rect(x-ap/2,LY-5,ap,5,2,m.col);
         s+=arrow(x,LY-depth-2,x,LY-depth-30,AIR_OUT,2)+text(x,LY-depth-40,lbl,8,m.col);
         break;
       }
-      if(wall==='top'||wall==='bottom'){
-        const N=wall==='top', bx=N?LX-depth:LX+LW;
+      const uHm=altoEquipo(u), uH=uHm*SC;
+      // Altura de montaje: hM = m del piso a la base del equipo. Sin dato: la de siempre
+      // (centro al 62% del alto), escalonando si hay varios en la misma pared cortada.
+      const sp=uH+10, desf=end?(i*sp-(n-1)*sp/2)/SC:0;
+      base=clamp(u.hM!=null&&u.hM!==''?+u.hM:altDefault(u,H)-desf, 0, Math.max(0,H-uHm));
+      const my=FY-base*SC-uH/2;
+      const cotaAlt=(cx)=>{ if(base<0.2) return ''; const y1=FY, y2=my+uH/2, c='#64748b';
+        return line(cx,y1,cx,y2,c,0.9,'3 2')+line(cx-4,y2,cx+4,y2,c,1.2)+line(cx-4,y1,cx+4,y1,c,1.2)
+          +text(cx-7,(y1+y2)/2,`${fmtNum(base)} m`,8,c,{rot:-90,w:700}); };
+      if(end){   // de perfil, en la pared cortada
+        const N=end==='ini', depth=Math.max(bH,6), bx=N?LX-depth:LX+LW;
         s+=rect(bx,my-uH/2,depth,uH,3,air?'url(#h_pw)':m.fill,m.col,1.5);
         s+=rect(N?LX-6:LX+LW,my-uH/2,6,uH,2,m.col);
-        if(air&&!u.sinFlecha){ const alc=alcDe(u), fa=alc>0?Math.min(alc*SC,LW-6):LW*0.3, d=N?1:-1, x0=N?LX+3:LX+LW-3;
-          // las flechas de los costados abren un poco, sin atravesar el piso ni el techo
-          const yIn=v=>clamp(v,LY+5,LY+LH-5);
+        if(air&&!u.sinFlecha&&!(o.conDucto&&o.conDucto.has(u.uid))){
+          const alc=alcDe(u), fa=alc>0?Math.min(alc*SC,LW-6):LW*0.3, d=N?1:-1, x0=N?LX+3:LX+LW-3;
+          const yIn=v=>clamp(v,LY+5,FY-5);   // las flechas de los costados abren sin atravesar piso ni techo
           s+=arrow(x0,my,x0+d*fa,my,AIR_IN,2)+arrow(x0,my-uH*0.3,x0+d*fa*0.8,yIn(my-uH*0.3+fa*0.12),AIR_IN,1.6)+arrow(x0,my+uH*0.3,x0+d*fa*0.8,yIn(my+uH*0.3+fa*0.18),AIR_IN,1.6);
           if(alc>0&&o.verAlc) s+=text(x0+d*fa*0.5,my-9,`Alcance ≈ ${fmtNum(alc)} m`,8,'#1d4ed8',{w:600});
         } else if(!air){ const d=N?-1:1, x0=N?LX-depth-3:LX+LW+depth+3; s+=arrow(x0,my,x0+d*30,my,AIR_OUT,2); }
-        s+=text(bx+depth/2,my,lbl.split(' ').slice(0,2).join(' '),7,m.col,{rot:-90});
+        s+=text(bx+depth/2,my,lbl2,7,m.col,{rot:-90});
         s+=cotaAlt(N?bx-10:bx+depth+18);
-      } else {
-        const px=wall==='left'?LX+LW*0.08:wall==='right'?LX+LW*0.92:x;   // suelto: donde está
-        s+=rect(px-depth/2,my-uH/2,depth,uH,3,m.fill,m.col,1,' stroke-dasharray="3 3"');
-        s+=cotaAlt(px+depth/2+14);
-        s+= air ? (u.sinFlecha?'':arrow(px,my,px,my+Math.min(u.fa*SC,LH*0.5),AIR_IN,1.6)) : arrow(px,my-uH/2,px,my-uH/2-26,AIR_OUT,1.8);
-        s+=text(px,my-uH/2-(air?8:34),lbl.split(' ').slice(0,2).join(' '),7,m.col);
+      } else {   // de frente: en la pared del fondo, o suelto donde está
+        lx=true;
+        const w=Math.max(bW,10), dash=suelto(u)?' stroke-dasharray="4 3"':'';
+        s+=rect(x-w/2,my-uH/2,w,uH,3,m.fill,m.col,1.5,dash);
+        const r=Math.min(w,uH)*0.36;
+        s+= air ? ventilador(x,my,r,m.col) : helice(x,my,r,m.col);
+        s+=cotaAlt(x+w/2+12);
+        s+=text(x,my-uH/2-9,lbl2,7,m.col);
       }
       break;
     }
     case 'si_siroco':case 'si_central':{
-      const wall=u.wall||'top', GAP=40, bw=Math.max(bW,20), bh=Math.max(bH,20);
-      if(wall==='free'){   // suelto (patio): apoyado en el piso, sin conducto automático
-        s+=rect(x-bw/2,LY+LH-bh,bw,bh,4,`url(#h_${u.cat})`,m.col,2);
-        s+=text(x,LY+LH-bh-9,lbl.split(' ').slice(0,2).join(' '),7,m.col);
-        break;
+      const bw=Math.max(u.bodyW*SC,20), bh=Math.max(bH,20), GAP=Math.max(20,1.0*SC);
+      base=Math.max(0,u.hM!=null&&u.hM!==''?+u.hM:0);   // apoyado en el piso, o más arriba (techo)
+      const by=FY-base*SC-bh;
+      if(end){   // afuera, del lado de la pared cortada, con el conducto entrando por la pared
+        const N=end==='ini', bx=N?LX-GAP-bw:LX+LW+GAP, wx=N?LX:LX+LW;
+        const yc=clamp(by+bh/2,LY+8,FY-8), cx=N?bx+bw:bx;
+        s+=line(cx,by+bh/2,wx,yc,m.col,Math.max(6,bh*0.35),'',' opacity=".25"')+line(cx,by+bh/2,wx,yc,m.col,1.5,'5 4');
+        s+=rect(bx,by,bw,bh,4,`url(#h_${u.cat})`,m.col,2);
+        s+=text(bx+bw/2,by-9,lbl2,7,m.col);
+        if(!u.sinFlecha&&!(o.conDucto&&o.conDucto.has(u.uid))){ const d=N?1:-1, fa=Math.min(LW*0.3,LH*0.6); s+=arrow(wx+d*5,yc,wx+d*(5+fa),yc,AIR_IN,2); }
+      } else {   // donde está sobre el eje; si queda detrás del corte (patio, pared del fondo), punteado
+        lx=true;
+        const q=posPlanM(u,P), cr=corteDe(P)==='trans'?q.x:q.y, Lx=corteDe(P)==='trans'?(+P.room.largo||10):(+P.room.ancho||6);
+        const pos=latPos(u,P).a, detras=pos>0&&pos<Lc&&(cr<=0.01||cr>=Lx-0.01||suelto(u));
+        s+=rect(x-bw/2,by,bw,bh,4,detras?m.fill:`url(#h_${u.cat})`,m.col,2,detras?' stroke-dasharray="5 4"':'');
+        s+=text(x,by-9,lbl2+(detras?' (atrás)':''),7,m.col);
       }
-      let bx,by,wp;
-      if(wall==='top')        {bx=x-bw/2;by=LY-GAP-bh;wp={x,y:LY};}
-      else if(wall==='bottom'){bx=x-bw/2;by=LY+LH+GAP;wp={x,y:LY+LH};}
-      else if(wall==='left')  {bx=LX-GAP-bh;by=LY+LH/2-bw/2;wp={x:LX,y:LY+LH/2};}
-      else                    {bx=LX+LW+GAP;by=LY+LH/2-bw/2;wp={x:LX+LW,y:LY+LH/2};}
-      const side=wall==='left'||wall==='right';
-      const W_=side?bh:bw, H_=side?bw:bh, c={x:bx+W_/2,y:by+H_/2};
-      s+=line(c.x,c.y,wp.x,wp.y,m.col,Math.max(6,Math.min(W_,H_)*0.35),'',' opacity=".25"')+line(c.x,c.y,wp.x,wp.y,m.col,1.5,'5 4');
-      s+=rect(bx,by,W_,H_,4,`url(#h_${u.cat})`,m.col,2);
-      s+=text(c.x,c.y,lbl.split(' ').slice(0,2).join(' '),7,m.col);
-      const d={top:[0,1],bottom:[0,-1],left:[1,0],right:[-1,0]}[wall], fa=Math.min(LW*0.3,LH*0.4);
-      if(!u.sinFlecha) s+=arrow(wp.x+d[0]*5,wp.y+d[1]*5,wp.x+d[0]*(5+fa),wp.y+d[1]*(5+fa),AIR_IN,2);
       break;
     }
     case 'ext_si':{
+      lx=true;
       const r=Math.max(12,Math.min(u.apR>0?u.apR*SC:16,24)), y=LY+LH*0.6;
       s+=`<g transform="translate(${n1(x)},${n1(y)})">${caracol(0,0,r,m.col)}</g>`;
-      s+=arrow(x+r,y,LX+LW+30,y,AIR_OUT,1.8)+text(x,y+r+10,lbl,7,m.col);
+      s+=arrow(x,y-r,x,y-r-26,AIR_OUT,1.8)+text(x,y+r+10,lbl,7,m.col);
       break;
     }
     case 'po':{
+      lx=true;
       const w=Math.max(bW,14), h=Math.max(bH,10), fa=alcDe(u)>0?Math.min(alcDe(u)*SC,LW*0.9):LW*0.3;
-      s+=rect(x-w/2,LY+LH-h-4,w,h,3,m.fill,m.col,1.5)+circle(x-w/2+4,LY+LH-2,2.5,m.col)+circle(x+w/2-4,LY+LH-2,2.5,m.col);
-      if(!u.sinFlecha) s+=arrow(x+w/2,LY+LH-h/2-4,x+w/2+fa,LY+LH-h/2-4,AIR_PO,2);
-      s+=text(x,LY+LH-h-14,u.name.replace('Portatil ','R').replace('ROTO ','R'),7,m.col);
+      const c=corteDe(P), d=(c==='long'&&u.facing==='left')||(c==='trans'&&u.facing==='top')?-1:1;
+      s+=rect(x-w/2,FY-h-4,w,h,3,m.fill,m.col,1.5)+circle(x-w/2+4,FY-2,2.5,m.col)+circle(x+w/2-4,FY-2,2.5,m.col);
+      if(!u.sinFlecha) s+=arrow(x+d*w/2,FY-h/2-4,x+d*(w/2+fa),FY-h/2-4,AIR_PO,2);
+      s+=text(x,FY-h-14,u.name.replace('Portatil ','R').replace('ROTO ','R'),7,m.col);
       break;
     }
   }
-  return s;
+  return {s, base, lx};
 }
 
 /* ── Armado completo ────────────────────────────────────────────────────────── */
@@ -723,11 +797,17 @@ function build(P,opts){
   opts=opts||{};
   const view=opts.view||P.vista||'plan';
   PAL=P.colores==='tipo'?META:META_ROTO;
-  const R=opts.R||layout(P);   // opts.R: escala congelada mientras se arrastra algo
+  let R=opts.R||layout(P);   // opts.R: escala congelada mientras se arrastra algo
   const us=(P.units||[]).filter(u=>u.placed);
   let s=defs()+rect(0,0,VW,VH,0,'#fff');
   if(view==='lateral'){
-    s+=lateral(P,us);
+    s+=lateral(P,us,opts);
+    R=latLayout(P,us).R;     // en el corte, las coordenadas de los elementos son las del corte
+    if(opts.ddraft) s+=ductoSVG(opts.ddraft,R,false,true);
+    if(opts.draft){ const d=opts.draft; s+=arrow(d.x1,d.y1,d.x2,d.y2,'#94a3b8',1.6,true); }
+    if(opts.cdraft) s+=cotaSVG(opts.cdraft,R,false,true);
+    if(opts.vh){ const el=(P.elems||[]).find(e=>e.id===opts.vh); s+=manijasPts(el,R,opts.hs||10); }
+    if(opts.iman){ const m=opts.iman; s+=circle(m.x,m.y,(opts.hs||10)*0.9,'none','#16a34a',2)+circle(m.x,m.y,2.5,'#16a34a'); }
   } else {
     s+=roomPlan(R,opts.bg!==undefined?opts.bg:P.bg,P);
     s+=sectoresPlan(P,R,opts.sel);                // sectores anexos pegados al local
@@ -820,5 +900,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,build,imagenModo,imagenSVG,toPNG,version:9};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,build,imagenModo,imagenSVG,toPNG,version:10};
 })(window);
