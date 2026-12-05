@@ -653,12 +653,15 @@ function latSectores(P){
   });
   // Siempre en fila, pegados al local, cada uno con su ancho: del lado donde están en la planta
   // (aunque en la planta queden uno detrás del otro, en la lateral se ven todos)
-  // los que en esta vista quedan detrás o delante del local van juntos a la derecha, en orden
-  const izq=raw.filter(s=>s.a1<=e).sort((p,q)=>q.cen-p.cen||q.nz-p.nz);
+  // Los que en esta vista quedan detrás o delante del local van juntos, del lado donde está la mayoría
+  // (su centro promedio). Cada lado, de izquierda a derecha en el orden de la planta.
   const orden=(p,q)=>p.cen-q.cen||q.nz-p.nz;
-  const der=[...raw.filter(s=>s.a0>=Lc-e).sort(orden), ...raw.filter(s=>s.a1>e&&s.a0<Lc-e).sort(orden)];
-  let x=Lc; der.forEach(s=>{ s.a0=x; s.a1=x+s.w; x=s.a1; });
-  x=0; izq.forEach(s=>{ s.a1=x; s.a0=x-s.w; x=s.a0; });
+  const medio=raw.filter(s=>s.a1>e&&s.a0<Lc-e), prom=medio.reduce((t,s)=>t+s.cen,0)/(medio.length||1);
+  const medioIzq=medio.length>0&&prom<Lc/2;
+  const izq=[...raw.filter(s=>s.a1<=e), ...(medioIzq?medio:[])].sort(orden);
+  const der=[...raw.filter(s=>s.a0>=Lc-e), ...(medioIzq?[]:medio)].sort(orden);
+  let x=-izq.reduce((t,s)=>t+s.w,0); izq.forEach(s=>{ s.a0=x; s.a1=x+s.w; x=s.a1; });
+  x=Lc; der.forEach(s=>{ s.a0=x; s.a1=x+s.w; x=s.a1; });
   return raw;
 }
 // Geometría del corte: escala y ubicación, para que entre todo (local, sectores, equipos de afuera)
@@ -1035,5 +1038,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,build,imagenModo,imagenSVG,toPNG,version:12};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,build,imagenModo,imagenSVG,toPNG,version:13};
 })(window);
