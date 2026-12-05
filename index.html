@@ -6,7 +6,7 @@
 <title>Cotizador Simple Clima v4</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="esquema-render.js?v=10"></script>
+<script src="esquema-render.js?v=11"></script>
 <style>
 :root{
   --v:#5188B8;--n:#2A4763;--go:#33557A;--gc:#F4F7FA;
@@ -1712,9 +1712,8 @@ async function _cloudSave(id, snap){
   // `esquema_fondos`, una sola vez por plano; el proyecto guarda solo su clave.
   const esqs=snap.state?.esqUrls||[];
   const subidos=_bgSubidos();
-  for(const it of esqs){
-    const b=it.proj&&it.proj.bg;
-    if(b&&b.url&&b.key&&!subidos.has(b.key)){
+  for(const it of esqs) for(const b of _bgsDe(it)){
+    if(b.url&&b.key&&!subidos.has(b.key)){
       try{
         await _db.collection(BG_COL).doc(b.key).set({url:b.url, w:b.w||0, h:b.h||0, savedAt:new Date().toISOString()});
         _bgMarcar(b.key); subidos.add(b.key);
@@ -1725,7 +1724,7 @@ async function _cloudSave(id, snap){
     }
   }
   // En esta PC, los planos ya subidos se guardan sin la imagen (localStorage tiene ~5 MB en total)
-  _saveLocalImgs(id, esqs.map(it=>{ const b=it.proj&&it.proj.bg; return b&&b.url&&subidos.has(b.key)?_sinBgUrl(it):it; }));
+  _saveLocalImgs(id, esqs.map(it=>_sinBgUrl(it,k=>subidos.has(k))));
   const esqNube=esqs.filter(x=>x.source==='esquema'&&x.proj).map(({url,...r})=>_sinBgUrl(r));
   const cloudSnap={...snap, state:{...snap.state, esqUrls:JSON.parse(JSON.stringify(esqNube))}};
   await _db.collection(CLOUD_COL).doc(id).set(cloudSnap);
@@ -1734,16 +1733,24 @@ async function _cloudSave(id, snap){
 const BG_COL='esquema_fondos';
 function _bgSubidos(){ try{ return new Set(JSON.parse(localStorage.getItem('sc_bg_up')||'[]')); }catch(e){ return new Set(); } }
 function _bgMarcar(k){ try{ const s=[..._bgSubidos()]; if(!s.includes(k)){ s.push(k); localStorage.setItem('sc_bg_up',JSON.stringify(s.slice(-300))); } }catch(e){} }
-// Copia del esquema sin la imagen del plano (queda la clave para bajarlo de la nube)
-function _sinBgUrl(it){ const b=it.proj&&it.proj.bg; return b&&b.url?{...it, proj:{...it.proj, bg:{...b, url:''}}}:it; }
+// Fondos de un esquema: el plano de la planta (bg) y el corte de la vista lateral (bgLat)
+const BG_KEYS=['bg','bgLat'];
+const _bgsDe=it=>BG_KEYS.map(k=>it.proj&&it.proj[k]).filter(Boolean);
+// Copia del esquema sin las imágenes de fondo (queda la clave para bajarlas de la nube). cond(clave): cuáles sacar
+function _sinBgUrl(it,cond){
+  if(!it.proj) return it;
+  let p=it.proj, ch=false;
+  BG_KEYS.forEach(k=>{ const b=p[k]; if(b&&b.url&&(!cond||cond(b.key))){ p={...p,[k]:{...b,url:''}}; ch=true; } });
+  return ch?{...it,proj:p}:it;
+}
 // Baja de la nube los planos de fondo que falten
 async function _traerFondos(list){
-  for(const it of list||[]){
-    const b=it.proj&&it.proj.bg;
+  for(const it of list||[]) for(const k of BG_KEYS){
+    const b=it.proj&&it.proj[k];
     if(!b||!b.key||b.url) continue;
     try{
       const d=await _db.collection(BG_COL).doc(b.key).get();
-      if(d.exists&&d.data().url){ it.proj={...it.proj, bg:{...b, url:d.data().url}}; _bgMarcar(b.key); }
+      if(d.exists&&d.data().url){ it.proj={...it.proj, [k]:{...b, url:d.data().url}}; _bgMarcar(b.key); }
     }catch(e){ console.warn('[Esquema] No se pudo bajar el plano de fondo:',e.message); }
   }
 }
@@ -1754,8 +1761,9 @@ function _mergeEsq(local, nube){
     const l=out.find(x=>x.id===n.id);
     if(l){
       if(n.proj){
-        const lb=l.proj&&l.proj.bg;   // si esta PC ya tiene la imagen del mismo plano, se usa esa
-        l.proj=(lb&&lb.url&&n.proj.bg&&n.proj.bg.key===lb.key)?{...n.proj, bg:{...n.proj.bg, url:lb.url}}:n.proj;
+        let p=n.proj;   // si esta PC ya tiene la imagen del mismo fondo, se usa esa
+        BG_KEYS.forEach(k=>{ const lb=l.proj&&l.proj[k]; if(lb&&lb.url&&p[k]&&p[k].key===lb.key) p={...p,[k]:{...p[k],url:lb.url}}; });
+        l.proj=p;
       }
       if(n.caption!=null&&!l.caption) l.caption=n.caption;
     }

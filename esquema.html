@@ -6,7 +6,7 @@
 <title>Esquema de Instalación — Simple Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="esquema-render.js?v=10"></script>
+<script src="esquema-render.js?v=11"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 :root{--v:#2563EB;--n:#0D1B2E;--go:#1A2840;--am:#F5C400;--r:#e74c3c;--br:#ddd;--gc:#F0F4FF;--f:'Montserrat',sans-serif;}
@@ -42,6 +42,7 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
 .facing-row{display:flex;gap:3px;margin-bottom:5px;}
 .fbtn{flex:1;font-family:var(--f);font-size:9px;font-weight:700;padding:4px;border:1.5px solid #e0e0e0;border-radius:4px;background:#f0f0f0;cursor:pointer;text-align:center;}
 .fbtn.on{background:#0d9488;border-color:#0d9488;color:#fff;}
+.lado-row{flex-wrap:wrap;} .lado-row .fbtn{flex:1 1 45%;}
 .place-btn{width:100%;font-family:var(--f);font-size:9px;font-weight:700;text-transform:uppercase;padding:5px;border:1.5px dashed #bbb;border-radius:4px;background:#fff;cursor:pointer;color:#888;margin-bottom:5px;}
 .place-btn:hover{border-color:var(--v);color:var(--v);}
 .place-btn.on{border-color:var(--am);color:var(--n);background:#fffcee;border-style:solid;}
@@ -174,10 +175,12 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
       <input type="number" id="inp_norte" step="15" onchange="setNorte(this.value)">
       <button class="bgs" title="Girar el norte 45° a la derecha" onclick="girarNorte(45)">⟳</button><span>°</span></div>
     <label class="chk"><input type="checkbox" id="chk_sinnorte" onchange="setSinNorte(this.checked)"> No sé la orientación (sin brújula)</label>
-    <div class="sb-title" style="margin-top:8px">📏 Vista lateral</div>
-    <div class="facing-row">
-      <button class="fbtn" id="corte_long" onclick="setCorte('long')">Corte a lo largo</button>
-      <button class="fbtn" id="corte_trans" onclick="setCorte('trans')">A lo ancho</button>
+    <div class="sb-title" style="margin-top:8px">📏 Vista lateral: mirar desde</div>
+    <div class="facing-row lado-row">
+      <button class="fbtn" id="lado_bottom" onclick="setLado('bottom')">Sur</button>
+      <button class="fbtn" id="lado_top" onclick="setLado('top')">Norte</button>
+      <button class="fbtn" id="lado_left" onclick="setLado('left')">Oeste</button>
+      <button class="fbtn" id="lado_right" onclick="setLado('right')">Este</button>
     </div>
     <div class="norte-note" id="norte_note"></div>
   </div>
@@ -238,7 +241,7 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
   </div>
 
   <div class="sb-sec">
-    <div class="sb-title">🖼️ Plano de fondo</div>
+    <div class="sb-title" id="bg_title">🖼️ Plano de fondo</div>
     <label class="bg-lbl" id="bg_lbl">
       <input type="file" id="bg_file" accept="image/*,.pdf" onchange="loadBg(event)" style="display:none">
       <div style="font-size:20px;">📄</div>
@@ -273,6 +276,7 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
       <button class="view-tab active" id="tab_plan" onclick="setView('plan')">📐 Planta</button>
       <button class="view-tab" id="tab_lat"  onclick="setView('lateral')">📏 Lateral</button>
     </div>
+    <select class="tsel" id="lado_sel" style="display:none" title="Desde qué lado se mira la vista lateral" onchange="setLado(this.value)"></select>
     <div class="tsep"></div>
     <button class="tbtn active" id="tool_select" onclick="setTool('select')">↖ Mover</button>
     <button class="tbtn" id="tool_arrow"  onclick="setTool('arrow')">→ Flecha</button>
@@ -435,6 +439,7 @@ function drawNow(){
   const hs=10*VB.w/ER.VW, conPts=selElem();
   // mientras se arrastra, la escala queda fija (si no, el dibujo se reacomoda y el objeto se corre)
   const b=ER.build(P,{view:VIEW, sel:SELECTED, draft:ADRAW, cal:CAL, bgEdit:TOOL==='movebg', hs, R:(VIEW==='plan'&&DRAG&&DRAG.R0)||null,
+    G:(VIEW==='lateral'&&RL&&RL.G&&(BGDRAG||CAL||TOOL==='movebg'||TOOL==='calib'||(DRAG&&DRAG.moved&&DRAG.kind==='lat')))?RL.G:null,
     ddraft:DDRAW?{kind:DDRAW.kind,ancho:DDRAW.ancho,pts:[...DDRAW.pts,DDRAW.cur||DDRAW.pts[DDRAW.pts.length-1]]}:null,
     cdraft:CDRAW?{pts:[CDRAW.a,CDRAW.cur],off:R?16/R.SC:0.8}:null,
     vh:(conPts&&TOOL==='select')?conPts.id:null,
@@ -537,8 +542,13 @@ function nearestWall(x,y){
 // ══ DUCTOS, REJILLAS Y COTAS ══════════════════════════════════════════════════
 // Planta y corte lateral tienen cada uno sus elementos (texto, flechas, ductos, cotas): los del corte llevan lat:true
 const enLat=()=>VIEW==='lateral';
-const elsVista=()=>P.elems.filter(e=>!!e.lat===enLat());
-function addEl(el){ if(enLat()) el.lat=true; P.elems.push(el); return el; }
+// Cada vista lateral (desde cada lado) tiene sus elementos: lat = clave de la vista; los viejos (true) son del corte a lo largo
+const latDe=e=>e.lat===true?'long':(e.lat||'');
+const elsVista=()=>P.elems.filter(e=>enLat()?latDe(e)===ER.vistaKey(P):!e.lat);
+function addEl(el){ if(enLat()) el.lat=ER.vistaKey(P); P.elems.push(el); return el; }
+// En la vista lateral, el fondo es el corte del arquitecto (P.bgLat), de esa vista solamente
+const curBg=()=>enLat()?ER.bgLatDe(P):P.bg;
+function setCurBg(v){ if(enLat()) P.bgLat=v; else P.bg=v; }
 let DDRAW=null;   // ducto en trazado: {kind, ancho, pts:[m], cur:{x,y} m}
 let CDRAW=null;   // cota en trazado: {a:{x,y}, cur:{x,y}} (m)
 let IMAN=null;    // punto imantado (px), para marcarlo en verde
@@ -680,7 +690,7 @@ function codosTxt(r){
 function tesDe(el){
   let n=0;
   [el.pts[0],el.pts[el.pts.length-1]].forEach(p=>{
-    if(P.elems.some(o=>o!==el&&!!o.lat===!!el.lat&&o.type==='ducto'&&(()=>{ const q=ER.projOnPath(o.pts,p.x,p.y); const L=ER.pathLen(o.pts); return q&&q.d<0.05&&q.s>0.05&&q.s<L-0.05; })())) n++;
+    if(P.elems.some(o=>o!==el&&latDe(o)===latDe(el)&&o.type==='ducto'&&(()=>{ const q=ER.projOnPath(o.pts,p.x,p.y); const L=ER.pathLen(o.pts); return q&&q.d<0.05&&q.s>0.05&&q.s<L-0.05; })())) n++;
   });
   return n;
 }
@@ -725,12 +735,14 @@ function renderSelPanel(){
   }
   if(u&&u.placed&&enLat()){
     box.style.display='';
-    const lp=ER.latPos(u,P), c=ER.corteDe(P), ini=c==='long'?'left':'top', end=ER.latEnd(u,P);
+    const lp=ER.latPos(u,P), c=ER.corteDe(P), ini=paredIzq(), end=ER.latEnd(u,P);
     const pared=P.sinNorte?'la pared de la izquierda':'la pared '+ER.wallName(P,ini);
     box.innerHTML=`<div class="sb-title" style="color:#b45309">⬚ ${esc(u.name.split(' ').slice(0,3).join(' '))} · vista lateral</div>
       <div class="sp-dato">${end?'De perfil, en la pared cortada':`A ${f2(lp.a)} m de ${pared}`}${lp.propia?' · movido solo en esta vista':''}</div>
       ${lp.propia?`<div class="sp-btns"><button class="bgb" onclick="latComoPlanta('${u.uid}')">↺ Igual que en la planta</button></div>`:''}
-      <div class="norte-note" style="text-align:left">Arrastralo para correrlo o subirlo: la planta no cambia. Todo va a escala.</div>`;
+      ${(u.cat==='pw'||u.cat==='ext_exa')&&u.wall!=='ceiling'?`<div class="sp-dato" style="margin-top:4px">Cómo se ve</div><div class="facing-row lado-row">${[['auto','Auto'],['frente','De frente'],['izq','Costado ←'],['der','Costado →']].map(([v,t])=>`<button class="fbtn${(u['lv_'+ER.vistaKey(P)]||'auto')===v?' on':''}" onclick="setLatVista('${u.uid}','${v}')">${t}</button>`).join('')}</div>`:''}
+      ${u.cat==='si_siroco'||u.cat==='si_central'?sirocoLat(u):''}
+      <div class="norte-note" style="text-align:left">Arrastralo para correrlo o subirlo: la planta no cambia. Auto = de costado si sopla a lo largo de esta vista, de frente si sopla hacia vos o hacia el fondo.</div>`;
     return;
   }
   if(!el){ box.style.display='none'; box.innerHTML=''; return; }
@@ -877,21 +889,21 @@ SVG.addEventListener('pointerdown',e=>{
         SELECTED=u.uid; DRAG={kind:'lat',id:u.uid,sx:p.x,sy:p.y,base0:b!=null?+b:null,lx0:l!=null?+l:null,moved:false};
         renderSidebar(); draw(); return; } }
   }
-  if(TOOL==='calib'&&P.bg){   // 1er toque = punto A · 2do toque = punto B y se pide la medida real
+  if(TOOL==='calib'&&curBg()){   // 1er toque = punto A · 2do toque = punto B y se pide la medida real
     if(!CAL){ CAL={x1:p.x,y1:p.y,x2:p.x,y2:p.y}; updateHint(); draw(); return; }
     CAL.x2=p.x; CAL.y2=p.y;
     e.preventDefault(); PTRS.delete(e.pointerId);
     try{ SVG.releasePointerCapture(e.pointerId); }catch(_){}
     terminarCalib(); return;
   }
-  if(TOOL==='movebg'&&P.bg){
+  if(TOOL==='movebg'&&curBg()){
     const h=e.target.closest('[data-bgh]');
     if(h){ // manija de esquina: agranda o achica proporcional, la esquina opuesta queda quieta
-      const b=P.bg, W=b.w*b.mpp, H=b.h*b.mpp, x0=+b.x||0, y0=+b.y||0, c=h.dataset.bgh;
+      const b=curBg(), W=b.w*b.mpp, H=b.h*b.mpp, x0=+b.x||0, y0=+b.y||0, c=h.dataset.bgh;
       const ax=c.includes('l')?x0+W:x0, ay=c.includes('t')?y0+H:y0, cx=c.includes('l')?x0:x0+W, cy=c.includes('t')?y0:y0+H;
       BGDRAG={res:true,ax,ay,dx:cx-ax,dy:cy-ay,x0,y0,mpp0:b.mpp,sx:p.x,sy:p.y,moved:false}; return;
     }
-    BGDRAG={sx:p.x,sy:p.y,x0:+P.bg.x||0,y0:+P.bg.y||0,moved:false}; return;
+    const b=curBg(); BGDRAG={sx:p.x,sy:p.y,x0:+b.x||0,y0:+b.y||0,moved:false}; return;
   }
   if(PLACE_ID&&!enLat()){
     const u=P.units.find(x=>x.uid===PLACE_ID);
@@ -930,7 +942,7 @@ SVG.addEventListener('pointerdown',e=>{
       if(el.type!=='ducto'||(j!==0&&j!==el.pts.length-1)) return false;
       const qp={x:R.x+q.x*R.SC,y:R.y+q.y*R.SC};
       return (!enLat()&&P.units.some(u=>u.placed&&Math.hypot(ER.unitPos(u,R).x-qp.x,ER.unitPos(u,R).y-qp.y)<=Math.max(0.4*R.SC,4)))
-          || P.elems.some(o=>o!==el&&!!o.lat===!!el.lat&&o.type==='ducto'&&(()=>{ const pr=ER.projOnPath(o.pts,q.x,q.y); return pr&&pr.d<0.05; })());
+          || P.elems.some(o=>o!==el&&latDe(o)===latDe(el)&&o.type==='ducto'&&(()=>{ const pr=ER.projOnPath(o.pts,q.x,q.y); return pr&&pr.d<0.05; })());
     });
     DRAG={kind:'vtx',id:el.id,i:+vh.dataset.vh,sx:p.x,sy:p.y,orig:clone(el.pts),fijos,moved:false}; return;
   }
@@ -986,18 +998,18 @@ SVG.addEventListener('pointermove',e=>{
     if(CDRAW){ const m=im?toM(im.x,im.y):toM(p.x,p.y); CDRAW.cur=ajusteCota(CDRAW.a,m,e.shiftKey||!!im); }
     drawSoon(); return;
   }
-  if(BGDRAG&&P.bg){
-    const p=svgPt(e);
+  if(BGDRAG&&curBg()){
+    const p=svgPt(e), B=curBg();
     if(!BGDRAG.moved){ if(Math.hypot(p.x-BGDRAG.sx,p.y-BGDRAG.sy)<3) return; saveHistory(); BGDRAG.moved=true; }
     const D=BGDRAG;
     if(D.res){
       // proyección del puntero sobre la diagonal ancla→esquina: escala proporcional
       const m=toM(p.x,p.y), L2=D.dx*D.dx+D.dy*D.dy;
       const k=Math.max(0.05,((m.x-D.ax)*D.dx+(m.y-D.ay)*D.dy)/L2);
-      P.bg.mpp=D.mpp0*k; P.bg.x=D.ax+(D.x0-D.ax)*k; P.bg.y=D.ay+(D.y0-D.ay)*k;
-      P.bg.cal='manual';
+      B.mpp=D.mpp0*k; B.x=D.ax+(D.x0-D.ax)*k; B.y=D.ay+(D.y0-D.ay)*k;
+      B.cal='manual';
       syncAnchoBg();
-    } else { P.bg.x=D.x0+(p.x-D.sx)/R.SC; P.bg.y=D.y0+(p.y-D.sy)/R.SC; }
+    } else { B.x=D.x0+(p.x-D.sx)/R.SC; B.y=D.y0+(p.y-D.sy)/R.SC; }
     drawSoon(); return;
   }
   if(!ADRAW&&!DRAG) return;
@@ -1014,7 +1026,7 @@ SVG.addEventListener('pointermove',e=>{
     if(DRAG.lx0!=null){     // posición en el corte: de a 5 cm, solo en el corte
       const enPared=(u.cat==='pw'||u.cat==='ext_exa')&&u.wall!=='free';
       const lo=enPared?0:-40, hi=enPared?RL.Lc:RL.Lc+40;
-      u['lx_'+ER.corteDe(P)]=Math.round(clamp(DRAG.lx0+(p.x-DRAG.sx)/RL.SC,lo,hi)*20)/20;
+      u['lx_'+ER.corteDe(P)]=ER.latEje(P,Math.round(clamp(DRAG.lx0+(p.x-DRAG.sx)/RL.SC,lo,hi)*20)/20);
     }
     hintLat(u);
   } else if(DRAG.kind==='vtx'){
@@ -1106,19 +1118,52 @@ document.addEventListener('keydown',e=>{
 function setTool(t){
   if(DDRAW&&DDRAW.pts.length>=2&&t!=='ducto') finDucto();   // cambiar de herramienta no pierde el ducto a medio trazar
   TOOL=t; CAL=null; BGDRAG=null; DDRAW=t==='ducto'?DDRAW:null; CDRAW=null; IMAN=null; LBUF='';
-  if((t==='calib'||t==='movebg')&&VIEW!=='plan') setView('plan');
   ['select','arrow','text','ducto','rejilla','cota'].forEach(id=>document.getElementById('tool_'+id).classList.toggle('active',id===t));
   updateBgUI(); updateHint(); renderSelPanel(); draw();
 }
+function setLatVista(uid,v){ const u=P.units.find(x=>x.uid===uid); if(!u) return; saveHistory(); const k='lv_'+ER.vistaKey(P); if(v==='auto') delete u[k]; else u[k]=v; renderSidebar(); draw(); }
+function setDuctoLat(uid,on){ const u=P.units.find(x=>x.uid===uid); if(!u) return; saveHistory(); if(on) delete u.ductoLat; else u.ductoLat='no'; renderSidebar(); draw(); }
+function setHDucto(uid,val){
+  const u=P.units.find(x=>x.uid===uid); if(!u) return;
+  const v=parseFloat(String(val).replace(',','.')); saveHistory();
+  if(v>=0) u.hDucto=Math.round(v*100)/100; else delete u.hDucto;
+  renderSidebar(); draw();
+}
+// Siroco en la lateral: el ducto sale de su boca y sigue el recorrido de la planta, a la altura que se elija
+function sirocoLat(u){
+  const dp=ER.ductoPlanDe(P,u);
+  if(!dp) return `<div class="norte-note" style="text-align:left">Sin ducto en la planta: trazalo en Planta desde su boca y acá aparece solo, a la altura que elijas.</div>`;
+  const on=u.ductoLat!=='no', hd=u.hDucto!=null&&u.hDucto!==''?+u.hDucto:ER.hDuctoDef(P,dp.el);
+  return `<label class="chk"><input type="checkbox"${on?' checked':''} onchange="setDuctoLat('${u.uid}',this.checked)"> Ducto desde la planta (sale de la boca)</label>
+    ${on?`<div class="sp-row"><label>Altura del ducto (m)</label><input type="number" step="0.05" min="0" value="${f2(hd)}" onchange="setHDucto('${u.uid}',this.value)"></div>`:''}
+    <div class="norte-note" style="text-align:left">${on?'Altura al centro del ducto (depende de cómo se arme). Si hace otro recorrido, destildalo y dibujalo con ▭ Ducto.':'Dibujalo con ▭ Ducto en esta vista.'}</div>`;
+}
 function latComoPlanta(uid){ const u=P.units.find(x=>x.uid===uid); if(!u) return; saveHistory(); delete u['lx_'+ER.corteDe(P)]; renderSidebar(); draw(); }
-function setCorte(c){ saveHistory(); P.corte=c==='trans'?'trans':'long'; syncCorteUI(); if(!enLat()) setView('lateral'); else { renderSidebar(); updateHint(); draw(); } }
+// Desde qué pared de la planta se mira la vista lateral → corte + espejo
+const LADOS={bottom:['long',false],top:['long',true],left:['trans',false],right:['trans',true]};
+const ladoDeVista=k=>({long:'bottom',long_r:'top',trans:'left',trans_r:'right'})[k]||'bottom';
+const ladoActual=()=>ladoDeVista(ER.vistaKey(P));
+const nomLado=w=>P.sinNorte?{bottom:'abajo',top:'arriba',left:'la izquierda',right:'la derecha'}[w]:'el '+ER.wallName(P,w);
+const nomLadoCorto=w=>P.sinNorte?{bottom:'Abajo',top:'Arriba',left:'Izquierda',right:'Derecha'}[w]:ER.wallName(P,w);
+// La pared que queda a la izquierda del dibujo
+const paredIzq=()=>({bottom:'left',top:'right',left:'top',right:'bottom'})[ladoActual()];
+function setLado(w){
+  const l=LADOS[w]; if(!l) return;
+  saveHistory(); P.corte=l[0]; P.espejo=l[1]; SELECTED=null;
+  syncCorteUI(); updateBgUI();
+  if(!enLat()) setView('lateral'); else { renderSidebar(); updateHint(); draw(); }
+}
+function setCorte(c){ setLado(c==='trans'?'left':'bottom'); }
 function syncCorteUI(){
-  const c=ER.corteDe(P);
-  document.getElementById('corte_long').classList.toggle('on',c==='long');
-  document.getElementById('corte_trans').classList.toggle('on',c==='trans');
+  const a=ladoActual(), sel=document.getElementById('lado_sel');
+  Object.keys(LADOS).forEach(w=>{ const b=document.getElementById('lado_'+w); b.textContent=nomLadoCorto(w); b.classList.toggle('on',w===a); });
+  sel.innerHTML=Object.keys(LADOS).map(w=>`<option value="${w}"${w===a?' selected':''}>👁 Mirar desde ${nomLado(w)}</option>`).join('');
+  sel.style.display=enLat()?'':'none';
 }
 function setView(v){
+  if(TOOL==='calib'||TOOL==='movebg'){ TOOL='select'; CAL=null; BGDRAG=null; document.getElementById('tool_select').classList.add('active'); }
   VIEW=v; P.vista=v; SELECTED=null;
+  syncCorteUI(); updateBgUI(); renderSidebar();
   document.getElementById('tab_plan').classList.toggle('active',v==='plan');
   document.getElementById('tab_lat').classList.toggle('active',v==='lateral');
   updateHint(); draw();
@@ -1134,7 +1179,7 @@ function updateHint(){
               : `Tramo ${f1(Math.hypot((DDRAW.cur||DDRAW.pts[0]).x-DDRAW.pts[DDRAW.pts.length-1].x,(DDRAW.cur||DDRAW.pts[0]).y-DDRAW.pts[DDRAW.pts.length-1].y))} m · tocá el próximo quiebre · tipeá un largo + Enter · Shift = ángulo libre · doble clic o Enter termina · Backspace borra el último punto · Esc cancela`);
   else if(TOOL==='rejilla') h='Rejilla: tocá sobre un ducto para agregar una · tocá sobre una existente para sacarla · para repartir varias parejas, usá el panel del ducto';
   else if(TOOL==='cota') h=CDRAW?'Tocá el segundo punto (se endereza sola si está casi recta · Shift = libre) · Esc cancela':'Cota: tocá el primer punto de la medida (se imanta a equipos, esquinas y ductos)';
-  else if(VIEW==='lateral'&&TOOL==='select') h='Vista lateral '+(ER.corteDe(P)==='long'?'(corte a lo largo)':'(corte a lo ancho)')+': arrastrá los equipos para correrlos o subirlos (la planta no cambia) · con Texto, Flecha, Ducto y Cota dibujás en el corte · todo a escala · rueda o dos dedos = zoom';
+  else if(VIEW==='lateral'&&TOOL==='select') h='Vista lateral, mirando desde '+nomLado(ladoActual())+': arrastrá los equipos para correrlos o subirlos (la planta no cambia) · tocá un equipo para verlo de frente o de costado · con Texto, Flecha, Ducto y Cota dibujás en esta vista · podés cargar el corte del arquitecto de fondo · todo a escala';
   else h={select:'Arrastrá equipos (los de pared pasan a la pared más cercana) y nombres · fondo vacío = desplazar · rueda o dos dedos = zoom · Supr quita · Ctrl+Z deshace',
           arrow:'Tocá y arrastrá para dibujar una flecha de flujo',
           text:'Tocá el plano para agregar un texto · doble clic sobre un texto para editarlo'}[TOOL]||'';
@@ -1154,7 +1199,7 @@ function deleteSelected(){
 function clearAll(){
   if(enLat()){
     if(!confirmar('¿Borrar los textos, flechas, ductos y cotas de la vista lateral? (la planta no cambia)')) return;
-    saveHistory(); P.elems=P.elems.filter(e=>!e.lat); P.units.forEach(u=>{ delete u.lx_long; delete u.lx_trans; });
+    saveHistory(); P.elems=P.elems.filter(e=>!(e.lat&&latDe(e)===ER.vistaKey(P))); P.units.forEach(u=>{ delete u.lx_long; delete u.lx_trans; });
     SELECTED=null; renderSidebar(); draw(); return;
   }
   if(!confirmar('¿Sacar todos los equipos del plano y borrar flechas y textos?')) return;
@@ -1206,6 +1251,7 @@ function syncNorteUI(){
   document.getElementById('norte_row').style.opacity=P.sinNorte?.45:1;
   document.getElementById('norte_note').textContent=P.sinNorte?'Sin orientación: las paredes se nombran arriba / abajo / izquierda / derecha'
     :`Pared de arriba = ${wn('top')} · girá el norte para que el dibujo te quede cómodo`;
+  syncCorteUI();
 }
 function syncFlujoUI(){
   const est=P.flujo||'flechas';
@@ -1236,7 +1282,7 @@ function setAlt(uid,val){
 }
 // Mientras se arrastra en el corte: dónde queda (m desde la pared de inicio) y a qué altura
 function hintLat(u){
-  const c=ER.corteDe(P), lp=ER.latPos(u,P), ini=c==='long'?'left':'top';
+  const c=ER.corteDe(P), lp=ER.latPos(u,P), ini=paredIzq();
   const pared=P.sinNorte?'la pared de la izquierda':'la pared '+ER.wallName(P,ini);
   const partes=[];
   if(DRAG&&DRAG.lx0!=null) partes.push(`a ${f2(lp.a)} m de ${pared}`);
@@ -1444,11 +1490,11 @@ function removeUnit(uid){
 // El plano de fondo pesa mucho: en el historial se guarda solo su clave, la imagen queda en BG_URLS.
 const BG_URLS={};
 function snap(){ return JSON.stringify(P,(k,v)=>(k==='url'&&typeof v==='string'&&v.startsWith('data:'))?'@bg':v); }
-function saveHistory(){ if(P.bg&&P.bg.url) BG_URLS[P.bg.key]=P.bg.url; HISTORY.push(snap()); if(HISTORY.length>40) HISTORY.shift(); }
+function saveHistory(){ [P.bg,P.bgLat].forEach(b=>{ if(b&&b.url) BG_URLS[b.key]=b.url; }); HISTORY.push(snap()); if(HISTORY.length>40) HISTORY.shift(); }
 function doUndo(){
   if(!HISTORY.length) return;
   P=JSON.parse(HISTORY.pop()); SELECTED=null;
-  if(P.bg&&P.bg.url==='@bg') P.bg.url=BG_URLS[P.bg.key]||'';
+  [P.bg,P.bgLat].forEach(b=>{ if(b&&b.url==='@bg') b.url=BG_URLS[b.key]||''; });
   syncRoomInputs(); syncNorteUI(); syncCorteUI(); syncFlujoUI(); updateBgUI(); renderSidebar(); draw();
 }
 
@@ -1487,46 +1533,51 @@ async function loadBg(e){
     }
     const c=comprimir(src,w,h);
     saveHistory();
-    const prev=P.bg&&!P.bg.url?P.bg:null;   // plano que no se pudo recuperar: se conserva escala y posición
-    P.bg={key:'bg'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), url:c.url, w:c.w, h:c.h,
-          mpp:prev?prev.mpp*prev.w/c.w:(+P.room.largo||10)/c.w, x:prev?prev.x:0, y:prev?prev.y:0,
+    const cb=curBg(), prev=cb&&!cb.url?cb:null;   // plano que no se pudo recuperar: se conserva escala y posición
+    const lat=enLat(), mpp=prev?prev.mpp*prev.w/c.w:(lat?ER.largoCorte(P):(+P.room.largo||10))/c.w;
+    const nb={key:'bg'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), url:c.url, w:c.w, h:c.h,
+          mpp, x:prev?prev.x:0, y:prev?prev.y:(lat?(+P.room.alto||3)-c.h*mpp:0),   // el corte arranca apoyado en el piso
           op:prev&&prev.op!=null?prev.op:0.35, cal:prev?!!prev.cal:false};
+    if(lat) nb.vista=ER.vistaKey(P);
+    setCurBg(nb);
     updateBgUI(); draw();
-    toast('Plano cargado. Calibrá la escala con una medida conocida para que quede a escala.');
+    toast(lat?'Corte cargado. Calibrá la escala con una medida conocida (una altura o un largo acotado) y movelo hasta que coincida con el local.':'Plano cargado. Calibrá la escala con una medida conocida para que quede a escala.');
   }catch(err){ alert('No se pudo cargar el plano: '+err.message); }
   document.getElementById('bg_file').value='';
 }
 function updateBgOp(){
   const v=parseFloat(document.getElementById('bg_op').value)/100;
   document.getElementById('bg_op_val').textContent=Math.round(v*100)+'%';
-  if(P.bg){ P.bg.op=v; draw(); }
+  const b=curBg(); if(b){ b.op=v; draw(); }
 }
 function clearBg(){
-  if(!P.bg) return;
-  saveHistory(); P.bg=null; if(TOOL==='calib'||TOOL==='movebg') setTool('select');
+  if(!curBg()) return;
+  saveHistory(); setCurBg(null); if(TOOL==='calib'||TOOL==='movebg') setTool('select');
   updateBgUI(); draw();
 }
 function encajarBg(){ // el ancho del plano = largo del local, arriba a la izquierda
-  if(!P.bg) return;
-  saveHistory(); Object.assign(P.bg,{mpp:(+P.room.largo||10)/P.bg.w, x:0, y:0, cal:false});
+  const b=curBg(); if(!b) return;
+  saveHistory();
+  const lat=enLat(), mpp=(lat?ER.largoCorte(P):(+P.room.largo||10))/b.w;
+  Object.assign(b,{mpp, x:0, y:lat?(+P.room.alto||3)-b.h*mpp:0, cal:false});
   updateBgUI(); draw();
 }
 function toggleMoverBg(){ setTool(TOOL==='movebg'?'select':'movebg'); }
 // Tamaño a mano: escala proporcional alrededor del centro del plano
 function escalarBg(k){
-  const b=P.bg; if(!b||!(k>0)) return;
+  const b=curBg(); if(!b||!(k>0)) return;
   saveHistory();
   const W=b.w*b.mpp, H=b.h*b.mpp, cx=(+b.x||0)+W/2, cy=(+b.y||0)+H/2;
   b.mpp*=k; b.x=cx-W*k/2; b.y=cy-H*k/2; b.cal='manual';
   updateBgUI(); draw();
 }
 function setAnchoBg(v){
-  const b=P.bg; if(!b) return;
+  const b=curBg(); if(!b) return;
   const a=parseFloat(String(v).replace(',','.'));
   if(a>0) escalarBg(a/(b.w*b.mpp)); else syncAnchoBg();
 }
 function syncAnchoBg(){
-  const b=P.bg, inp=document.getElementById('bg_ancho');
+  const b=curBg(), inp=document.getElementById('bg_ancho');
   if(b&&document.activeElement!==inp) inp.value=Math.round(b.w*b.mpp*10)/10;
 }
 function startCalib(){ CAL=null; setTool(TOOL==='calib'?'select':'calib'); }
@@ -1539,7 +1590,7 @@ async function terminarCalib(){
   const real=parseFloat(String(txt||'').replace(',','.'));
   if(real>0){
     saveHistory();
-    const b=P.bg, k=real/medidoM, ax=(c.x1-R.x)/R.SC, ay=(c.y1-R.y)/R.SC;
+    const b=curBg(), k=real/medidoM, ax=(c.x1-R.x)/R.SC, ay=(c.y1-R.y)/R.SC;
     b.x=ax-(ax-(+b.x||0))*k; b.y=ay-(ay-(+b.y||0))*k; b.mpp=b.mpp*k; b.cal=true;
     toast(`✔ Escala calibrada: el plano mide ${f1(b.w*b.mpp)} × ${f1(b.h*b.mpp)} m. Ahora movelo para que coincida con el local.`);
     setTool('movebg');
@@ -1547,9 +1598,11 @@ async function terminarCalib(){
   updateBgUI(); draw();
 }
 function updateBgUI(){
-  const b=P.bg;
+  const b=curBg(), lat=enLat();
+  document.getElementById('bg_title').textContent=lat?'🖼️ Corte de fondo (esta vista)':'🖼️ Plano de fondo';
   document.getElementById('bg_ctrl').style.display=b?'':'none';
-  document.getElementById('bg_lbl').querySelector('p').textContent=b?'✔ Plano cargado · tocá para cambiarlo':'PDF o imagen del plano';
+  const otra=lat&&!b&&P.bgLat?' · hay uno cargado mirando desde '+nomLado(ladoDeVista(P.bgLat.vista)):'';
+  document.getElementById('bg_lbl').querySelector('p').textContent=b?(lat?'✔ Corte cargado · tocá para cambiarlo':'✔ Plano cargado · tocá para cambiarlo'):(lat?'PDF o imagen del corte del arquitecto'+otra:'PDF o imagen del plano');
   document.getElementById('bgb_cal').classList.toggle('on',TOOL==='calib');
   document.getElementById('bgb_mov').classList.toggle('on',TOOL==='movebg');
   if(b){
