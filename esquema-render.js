@@ -30,6 +30,10 @@ const META={
   ext_si:    {label:'Ext. Sirocco', col:'#c2410c', fill:'#ffedd5'},
   po:        {label:'Portátil',     col:'#0f766e', fill:'#ccfbf1'},
 };
+// Color Rotoplast: los equipos son color arena; P.colores==='tipo' vuelve a un color por tipo de equipo
+const ROTO_COL='#7c5a1c', ROTO_FILL='#ecd3a0';
+const META_ROTO=Object.fromEntries(Object.entries(META).map(([k,m])=>[k,{...m,col:ROTO_COL,fill:ROTO_FILL}]));
+let PAL=META_ROTO;
 const AIR_IN='#3b82f6', AIR_OUT='#ef4444', AIR_PO='#14b8a6';
 const WALL_CATS=['pw','ext_exa','si_siroco','si_central'];
 const WALLS=['top','bottom','left','right'];
@@ -154,9 +158,26 @@ function outward(u,SC){
     default:          return 0;
   }
 }
+// Cotas en cadena: el local y los sectores anexos que quedan a su costado (horizontal) o arriba/abajo (vertical)
+function cadenas(P,L,A){
+  const h=[[0,L]], v=[[0,A]], e=0.01;
+  (P.sectores||[]).filter(x=>!x.oculto).forEach(x=>{
+    const d=secDims(x), x0=+x.x||0, y0=+x.y||0;
+    if(x0+d.w<=e||x0>=L-e) h.push([x0,x0+d.w]);
+    if(y0+d.h<=e||y0>=A-e) v.push([y0,y0+d.h]);
+  });
+  h.sort((a,b)=>a[0]-b[0]); v.sort((a,b)=>a[0]-b[0]);
+  return {h, v};
+}
+// Volumen climatizado como lo calcula el cotizador: local + sectores anexos (largo × ancho × alto)
+function volTotal(P){
+  const r=P.room||{}, sec=(P.sectores||[]);
+  return {vol:(+r.largo||0)*(+r.ancho||0)*(+r.alto||0)+sec.reduce((t,x)=>t+(+x.largo||0)*(+x.ancho||0)*(+x.alto||0),0), n:sec.length};
+}
 function layout(P){
   const L=+P.room.largo||10, A=+P.room.ancho||6, H=+P.room.alto||3;
   const us=(P.units||[]).filter(u=>u.placed&&onWall(u));
+  const ch=cadenas(P,L,A);
   const calc=SC=>{
     const out={top:0,bottom:0,left:0,right:0};
     us.forEach(u=>{ out[u.wall]=Math.max(out[u.wall],outward(u,SC)); });
@@ -173,11 +194,15 @@ function layout(P){
       if(y<0) out.top=Math.max(out.top,-y*SC+e);    if(y>A) out.bottom=Math.max(out.bottom,(y-A)*SC+e);
     });
     // abajo queda lugar para el cuadro de caudales y la escala
-    return {ml:Math.max(80,out.left+48), mr:Math.max(60,out.right+20), mt:Math.max(80,out.top+48), mb:Math.max(98,out.bottom+28), out};
+    // con cotas en cadena va una línea más (el total), lejos del título
+    return {ml:ch.v.length>1?Math.max(110,out.left+78):Math.max(80,out.left+48), mr:Math.max(60,out.right+20),
+      mt:ch.h.length>1?Math.max(116,out.top+116):Math.max(80,out.top+48), mb:Math.max(volTotal(P).n?114:98,out.bottom+28), out};
   };
-  let m=calc(Math.min((VW-140)/L,(VH-140)/A));
-  let SC=Math.min((VW-m.ml-m.mr)/L,(VH-m.mt-m.mb)/A);
-  m=calc(SC); SC=Math.min((VW-m.ml-m.mr)/L,(VH-m.mt-m.mb)/A);
+  // la escala más grande con la que entra todo (local + lo que queda afuera: sectores, patio, equipos de pared)
+  const entra=sc=>{ const k=calc(sc); return L*sc<=VW-k.ml-k.mr && A*sc<=VH-k.mt-k.mb; };
+  let lo=0.2, hi=Math.min((VW-140)/L,(VH-140)/A);
+  if(entra(hi)) lo=hi; else for(let i=0;i<40;i++){ const mid=(lo+hi)/2; if(entra(mid)) lo=mid; else hi=mid; }
+  let SC=lo; const m=calc(SC);
   const w=L*SC, h=A*SC, maxW=VW-m.ml-m.mr, maxH=VH-m.mt-m.mb;
   return {x:m.ml+(maxW-w)/2, y:m.mt+(maxH-h)/2, w, h, wm:L, hm:A, alto:H, SC, out:m.out};
 }
@@ -223,7 +248,7 @@ function planFrac(u,largo){
 // (pared sobre el eje x, interior hacia +y) y se rotan a su pared.
 function unitPlan(u,R,sel,labels,o){
   o=o||{};
-  const m=META[u.cat]||META.pw, SC=R.SC, p=unitPos(u,R);
+  const m=PAL[u.cat]||PAL.pw, SC=R.SC, p=unitPos(u,R);
   const roomMin=Math.min(R.w,R.h), alc=alcDe(u), est=o.flujo||'flechas', verAlc=o.verAlc!==false;
   let g='', lbl=null, alcLbl='';
   // sin flecha de aire: ocultada a mano, o con un ducto saliendo de su boca (el aire lo muestran las rejillas)
@@ -353,7 +378,7 @@ function bgRect(bg,R){
   const mpp=+bg.mpp>0?+bg.mpp:R.wm/(bg.w||1);
   return {x:R.x+(+bg.x||0)*R.SC, y:R.y+(+bg.y||0)*R.SC, w:(bg.w||1)*mpp*R.SC, h:(bg.h||1)*mpp*R.SC};
 }
-function roomPlan(R,bg){
+function roomPlan(R,bg,P){
   let s='';
   const conBg=!!(bg&&bg.url);
   s+=rect(R.x,R.y,R.w,R.h,0,'#f8fafc');
@@ -367,8 +392,12 @@ function roomPlan(R,bg){
   // cotas generales (la orientación la da la rosa de los vientos)
   const fs=Math.max(11,Math.min(14,Math.round(R.SC*0.22)));
   const yc=R.y-R.out.top-26, xc=R.x-R.out.left-30;
-  s+=cota(R.x,yc,R.x+R.w,yc,fmtM(R.wm),fs,false);
-  s+=cota(xc,R.y,xc,R.y+R.h,fmtM(R.hm),fs,true);
+  // en cadena con los sectores anexos de los costados, y el total por fuera
+  const ch=cadenas(P||{},R.wm,R.hm), SC=R.SC;
+  ch.h.forEach(([a,b])=>{ s+=cota(R.x+a*SC,yc,R.x+b*SC,yc,fmtM(b-a),fs,false); });
+  if(ch.h.length>1){ const a=ch.h[0][0], b=Math.max(...ch.h.map(i=>i[1])); s+=cota(R.x+a*SC,yc-30,R.x+b*SC,yc-30,'Total '+fmtM(b-a),fs,false); }
+  ch.v.forEach(([a,b])=>{ s+=cota(xc,R.y+a*SC,xc,R.y+b*SC,fmtM(b-a),fs,true); });
+  if(ch.v.length>1){ const a=ch.v[0][0], b=Math.max(...ch.v.map(i=>i[1])); s+=cota(xc-30,R.y+a*SC,xc-30,R.y+b*SC,'Total '+fmtM(b-a),fs,true); }
   return s;
 }
 function fmtM(v){ return String(Math.round(v*100)/100).replace('.',',')+' m'; }
@@ -379,12 +408,23 @@ function cota(x1,y1,x2,y2,txt,fs,vert){
   else    { s+=line(x1,y1-5,x1,y1+5,c,1)+line(x2,y2-5,x2,y2+5,c,1); s+=text((x1+x2)/2,y1-10,txt,fs,c); }
   return s;
 }
-function compass(){
-  const cx=VW-40, cy=40, r=22;
+function compass(P){
+  if(P&&P.sinNorte) return '';
+  const cx=VW-40, cy=42, r=22, a=normA(+(P&&P.norte)||0), ar=a*Math.PI/180;
   return circle(cx,cy,r,'#fff','#cbd5e1',1.5)
+    +`<g transform="rotate(${n1(a)} ${cx} ${cy})">`
     +`<polygon points="${cx},${cy-r+4} ${cx+6},${cy} ${cx},${cy-3} ${cx-6},${cy}" fill="#e74c3c"/>`
-    +`<polygon points="${cx},${cy+r-4} ${cx+6},${cy} ${cx},${cy+3} ${cx-6},${cy}" fill="#94a3b8"/>`
-    +text(cx,cy-r-9,'N',11,'#e74c3c');
+    +`<polygon points="${cx},${cy+r-4} ${cx+6},${cy} ${cx},${cy+3} ${cx-6},${cy}" fill="#94a3b8"/></g>`
+    +text(cx+Math.sin(ar)*(r+9),cy-Math.cos(ar)*(r+9),'N',11,'#e74c3c');
+}
+// Nombre de cada pared según dónde quedó el norte (8 rumbos). Sin norte: arriba/abajo/izquierda/derecha
+const normA=a=>((a%360)+360)%360;
+const DIR8=['N','NE','E','SE','S','SO','O','NO'], DIR8L=['Norte','Noreste','Este','Sureste','Sur','Suroeste','Oeste','Noroeste'];
+function wallName(P,w,corto){
+  if(!(w in WALL_ANG)) return '';
+  if(P&&P.sinNorte) return corto?'':{top:'de arriba',bottom:'de abajo',left:'izquierda',right:'derecha'}[w];
+  const i=Math.round(normA(WALL_ANG[w]-(+(P&&P.norte)||0))/45)%8;
+  return corto?DIR8[i]:DIR8L[i];
 }
 function scaleBar(x,y,SC){
   const m=SC>80?1:SC>30?2:SC>15?5:SC>6?10:20, px=m*SC, c='#475569';
@@ -400,16 +440,19 @@ function ladoBalance(us,R){
   }).length;
   return choques(VW-BAL_W-12,VW-12)<choques(12,BAL_W+12)?'right':'left';
 }
-function balance(us,lado){
+function balance(us,lado,P){
   let inj=0,ext=0;
   us.forEach(u=>{ if(isInFlow(u)) inj+=(+u.q||0); else ext+=(+u.q||0); });
   if(!inj&&!ext) return '';
-  const bx=lado==='right'?VW-BAL_W-12:12, by=VH-82, f=v=>v.toLocaleString('es-AR'), bal=inj-ext;
-  const t=(y,s,c)=>text(bx+12,by+y,s,10,c,{anchor:'start',halo:false});
-  return rect(bx,by,BAL_W,70,7,'rgba(13,27,46,.9)')
+  // con sectores anexos, arriba va el volumen total (local + anexos), el mismo que usa el cotizador
+  const vt=P?volTotal(P):{n:0}, dv=vt.n?16:0;
+  const bx=lado==='right'?VW-BAL_W-12:12, by=VH-82-dv, f=v=>v.toLocaleString('es-AR'), bal=inj-ext;
+  const t=(y,s,c)=>text(bx+12,by+y+dv,s,10,c,{anchor:'start',halo:false});
+  return rect(bx,by,BAL_W,70+dv,7,'rgba(13,27,46,.9)')
+    +(vt.n?text(bx+12,by+16,`Volumen: ${f(Math.round(vt.vol))} m³ (local + ${vt.n} anexo${vt.n>1?'s':''})`,10,'#e2e8f0',{anchor:'start',halo:false}):'')
     +t(16,`Inyección:  ${f(inj)} m³/h`,'#93c5fd')+t(32,`Extracción: ${f(ext)} m³/h`,'#fca5a5')
     +t(48,`Balance:    ${bal>=0?'+':''}${f(bal)} m³/h`,bal>=0?'#86efac':'#fca5a5')
-    +text(bx+12,by+62,'CAUDAL',7,'#64748b',{anchor:'start',halo:false});
+    +text(bx+12,by+62+dv,vt.n?'VOLUMEN Y CAUDAL':'CAUDAL',7,'#64748b',{anchor:'start',halo:false});
 }
 /* ── Ductos, rejillas y cotas ───────────────────────────────────────────────────
    ducto: {id,type:'ducto',kind:'iny'|'ret'|'agua',pts:[{x,y}] (m),ancho (m),seccion:'800 × 600',rej:[s (m desde el inicio)]}
@@ -556,7 +599,7 @@ function lateral(P,us){
   const fs=Math.max(11,Math.min(14,Math.round(SC*0.18)));
   s+=cota(LX,LY+LH+44,LX+LW,LY+LH+44,fmtM(L),fs,false);   // abajo: arriba van los equipos de techo
   s+=cota(LX-ml+30,LY,LX-ml+30,LY+LH,fmtM(H),fs,true);
-  s+=text(LX+22,LY+12,'NORTE',8,'#94a3b8')+text(LX+LW-18,LY+12,'SUR',8,'#94a3b8');
+  if(!P.sinNorte) s+=text(LX+26,LY+12,wallName(P,'top').toUpperCase(),8,'#94a3b8')+text(LX+LW-26,LY+12,wallName(P,'bottom').toUpperCase(),8,'#94a3b8');
   const idx={}, tot={};
   us.forEach(u=>{ const k=u.wall||('f'+u.uid); tot[k]=(tot[k]||0)+1; });
   us.forEach(u=>{
@@ -571,7 +614,7 @@ function lateral(P,us){
 }
 function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
   o=o||{};
-  const m=META[u.cat]||META.pw, bW=Math.min(u.bodyW*SC,LW*0.18), bH=u.bodyH*SC;
+  const m=PAL[u.cat]||PAL.pw, bW=Math.min(u.bodyW*SC,LW*0.18), bH=u.bodyH*SC;
   const lbl=u.name.replace('Extractor ','').replace(' Touch','').replace(' Std','');
   let s='';
   switch(u.cat){
@@ -666,7 +709,7 @@ function unitLateral(u,x,LX,LY,LW,LH,SC,i,n,o){
 /* ── Armado completo ────────────────────────────────────────────────────────── */
 function defs(){
   let d='<defs>';
-  Object.entries(META).forEach(([k,m])=>{
+  Object.entries(PAL).forEach(([k,m])=>{
     d+=`<pattern id="h_${k}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="${m.fill}"/><line x1="0" y1="0" x2="0" y2="5" stroke="${m.col}" stroke-width="1.2" opacity=".55"/></pattern>`;
   });
   const fan=(id,c)=>`<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".38"/><stop offset="1" stop-color="${c}" stop-opacity=".05"/></linearGradient>`;
@@ -679,13 +722,14 @@ function defs(){
 function build(P,opts){
   opts=opts||{};
   const view=opts.view||P.vista||'plan';
+  PAL=P.colores==='tipo'?META:META_ROTO;
   const R=opts.R||layout(P);   // opts.R: escala congelada mientras se arrastra algo
   const us=(P.units||[]).filter(u=>u.placed);
   let s=defs()+rect(0,0,VW,VH,0,'#fff');
   if(view==='lateral'){
     s+=lateral(P,us);
   } else {
-    s+=roomPlan(R,opts.bg!==undefined?opts.bg:P.bg);
+    s+=roomPlan(R,opts.bg!==undefined?opts.bg:P.bg,P);
     s+=sectoresPlan(P,R,opts.sel);                // sectores anexos pegados al local
     s+=ductosPlan(P,R,opts.sel);                  // los ductos van debajo de los equipos
     if(opts.ddraft) s+=ductoSVG(opts.ddraft,R,false,true);
@@ -715,7 +759,7 @@ function build(P,opts){
     const sx=lado==='left'?R.x+R.w-gridBarPx(R.SC):R.x;
     s+=scaleBar(sx,Math.min(VH-16,R.y+R.h+R.out.bottom+18),R.SC);
   }
-  s+=compass()+balance(us,lado);
+  s+=(view==="lateral"?"":compass(P))+balance(us,lado,P);
   if(P.amb) s+=text(16,22,P.amb+(view==='lateral'?' — vista lateral':' — planta'),12,'#0D1B2E',{anchor:'start',halo:false});
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${VH}" width="${VW}" height="${VH}">${s}</svg>`;
   return {inner:s, svg, R, RL:view==='lateral'?LAT:null, W:VW, H:VH};
@@ -766,5 +810,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,build,toPNG,version:7};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,build,toPNG,version:8};
 })(window);
