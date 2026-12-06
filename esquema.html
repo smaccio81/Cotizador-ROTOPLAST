@@ -6,7 +6,7 @@
 <title>Esquema de Instalación — Simple Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="esquema-render.js?v=13"></script>
+<script src="esquema-render.js?v=14"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 :root{--v:#2563EB;--n:#0D1B2E;--go:#1A2840;--am:#F5C400;--r:#e74c3c;--br:#ddd;--gc:#F0F4FF;--f:'Montserrat',sans-serif;}
@@ -207,6 +207,11 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
       <button class="fbtn" id="col_roto" onclick="setColores('roto')">Rotoplast</button>
       <button class="fbtn" id="col_tipo" onclick="setColores('tipo')">Por tipo</button>
     </div>
+    <div class="sb-title" style="margin-top:8px">🏷️ Rótulos de los equipos</div>
+    <div class="facing-row">
+      <button class="fbtn" id="rot_nom" onclick="setRotulos('nombre')">Nombre</button>
+      <button class="fbtn" id="rot_cod" onclick="setRotulos('codigo')" title="Globito R-01 / E-01 en el dibujo y un cuadro de referencias con los modelos">Código + cuadro</button>
+    </div>
     <div class="sb-title" style="margin-top:8px">🖼️ Imagen para el presupuesto</div>
     <div class="facing-row">
       <button class="fbtn" id="img_plan" onclick="setImagen('plan')">Planta</button>
@@ -292,6 +297,10 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
     </select>
     <button class="tbtn" id="tool_rejilla" onclick="setTool('rejilla')" title="Tocá sobre un ducto para poner una rejilla (otra vez para sacarla)">▦ Rejilla</button>
     <button class="tbtn" id="tool_cota"   onclick="setTool('cota')" title="Medir: clic en el punto A y en el punto B">⟷ Cota</button>
+    <button class="tbtn" id="tool_abertura" onclick="setTool('abertura')" title="Puerta, portón o ventana: tocá la pared donde va (solo en planta)">🚪 Abertura</button>
+    <select class="tsel" id="ab_kind" title="Tipo de abertura nueva" onchange="if(TOOL!=='abertura')setTool('abertura')">
+      <option value="puerta">Puerta</option><option value="porton">Portón</option><option value="ventana">Ventana</option>
+    </select>
     <button class="tbtn" onclick="abrirBOM()" title="Metros de ducto, codos, rejillas y equipos">📋 Materiales</button>
     <div class="tsep"></div>
     <button class="tbtn" onclick="doUndo()">↩ Deshacer</button>
@@ -697,6 +706,19 @@ function tesDe(el){
 }
 
 // ── Panel del elemento seleccionado (ducto o cota) ──
+function tAbertura(el,w,x,y){
+  const vert=w==='left'||w==='right', Lm=vert?R.hm:R.wm, mg=Math.min(0.5,(+el.ancho||1)/2/Lm);
+  const t=vert?(y-R.y)/R.h:(x-R.x)/R.w;
+  return Math.round(clamp(t,mg,1-mg)*1000)/1000;
+}
+function selAbertura(){ return P.elems.find(e=>e.id===SELECTED&&e.type==='abertura')||null; }
+function setAb(prop,v){
+  const el=selAbertura(); if(!el) return; saveHistory();
+  if(prop==='ancho'){ const a=parseFloat(String(v).replace(',','.')); if(!(a>0)) return; const vert=el.wall==='left'||el.wall==='right'; el.ancho=Math.min(r2(a),vert?R.hm:R.wm); }
+  else if(prop==='kind'){ el.kind=v; el.ancho=ER.AB_ANCHO[v]||el.ancho; }
+  else if(prop==='inv') el.inv=!el.inv;
+  renderSidebar(); draw();
+}
 function selElem(){ return P.elems.find(e=>e.id===SELECTED&&(e.type==='ducto'||e.type==='cota'))||null; }
 function renderSelPanel(){
   const box=document.getElementById('sel_panel'), el=selElem();
@@ -710,6 +732,20 @@ function renderSelPanel(){
         <button class="bgb" onclick="deleteSelected()">👁 Ocultar</button>
       </div>
       <div class="norte-note" style="text-align:left">Arrastralo en el plano. Las medidas se cambian en el cotizador.</div>`;
+    return;
+  }
+  const ab=VIEW==='plan'?selAbertura():null;
+  if(ab){
+    box.style.display='';
+    box.innerHTML=`<div class="sb-title" style="color:#b45309">🚪 Abertura seleccionada</div>
+      <div class="sp-dato">En la pared ${wn(ab.wall)}</div>
+      <div class="facing-row">${[['puerta','Puerta'],['porton','Portón'],['ventana','Ventana']].map(([v,t])=>`<button class="fbtn${ab.kind===v?' on':''}" onclick="setAb('kind','${v}')">${t}</button>`).join('')}</div>
+      <div class="sp-row"><label>Ancho (m)</label><input type="number" step="0.05" min="0.2" value="${r2(+ab.ancho||1)}" onchange="setAb('ancho',this.value)"></div>
+      <div class="sp-btns">
+        ${ab.kind==='puerta'?`<button class="bgb" onclick="setAb('inv')">⇆ Invertir la hoja</button>`:''}
+        <button class="bgb" onclick="deleteSelected()">✕ Borrar</button>
+      </div>
+      <div class="norte-note" style="text-align:left">Arrastrala por la pared; si la llevás cerca de otra pared, pasa a esa.</div>`;
     return;
   }
   const u=P.units.find(x=>x.uid===SELECTED);
@@ -925,6 +961,14 @@ SVG.addEventListener('pointerdown',e=>{
     LBUF=''; updateHint(); draw(); return;
   }
   if(TOOL==='rejilla'){ tocarRejilla(p.x,p.y); return; }
+  if(TOOL==='abertura'){
+    if(enLat()){ toast('Las aberturas van en Planta'); return; }
+    const k=document.getElementById('ab_kind').value, w=nearestWall(p.x,p.y);
+    saveHistory();
+    const el=addEl({id:gid(),type:'abertura',kind:k,wall:w,t:0.5,ancho:ER.AB_ANCHO[k]||1});
+    el.t=tAbertura(el,w,p.x,p.y);
+    SELECTED=el.id; setTool('select'); renderSidebar(); draw(); return;
+  }
   if(TOOL==='cota'){ tocarCota(p.x,p.y,e.shiftKey); return; }
   if(TOOL==='arrow'){ ADRAW={x1:p.x,y1:p.y,x2:p.x,y2:p.y}; return; }
   if(TOOL==='text'){
@@ -1070,7 +1114,8 @@ SVG.addEventListener('pointermove',e=>{
   } else {
     const el=P.elems.find(x=>x.id===DRAG.id); if(!el) return;
     const dx=(p.x-DRAG.sx)/R.SC, dy=(p.y-DRAG.sy)/R.SC, o=DRAG.orig;
-    if(el.type==='arrow'){ el.x1=o.x1+dx; el.y1=o.y1+dy; el.x2=o.x2+dx; el.y2=o.y2+dy; }
+    if(el.type==='abertura'){ const w=nearestWall(p.x,p.y); el.wall=w; el.t=tAbertura(el,w,p.x,p.y); }
+    else if(el.type==='arrow'){ el.x1=o.x1+dx; el.y1=o.y1+dy; el.x2=o.x2+dx; el.y2=o.y2+dy; }
     else if(el.pts){ el.pts=o.pts.map(q=>({x:r2(q.x+dx),y:r2(q.y+dy)})); }
     else { el.x=o.x+dx; el.y=o.y+dy; }
   }
@@ -1119,7 +1164,7 @@ document.addEventListener('keydown',e=>{
 function setTool(t){
   if(DDRAW&&DDRAW.pts.length>=2&&t!=='ducto') finDucto();   // cambiar de herramienta no pierde el ducto a medio trazar
   TOOL=t; CAL=null; BGDRAG=null; DDRAW=t==='ducto'?DDRAW:null; CDRAW=null; IMAN=null; LBUF='';
-  ['select','arrow','text','ducto','rejilla','cota'].forEach(id=>document.getElementById('tool_'+id).classList.toggle('active',id===t));
+  ['select','arrow','text','ducto','rejilla','cota','abertura'].forEach(id=>document.getElementById('tool_'+id).classList.toggle('active',id===t));
   updateBgUI(); updateHint(); renderSelPanel(); draw();
 }
 function setLatVista(uid,v){ const u=P.units.find(x=>x.uid===uid); if(!u) return; saveHistory(); const k='lv_'+ER.vistaKey(P); if(v==='auto') delete u[k]; else u[k]=v; renderSidebar(); draw(); }
@@ -1179,6 +1224,7 @@ function updateHint(){
       : (LBUF ? `Largo del tramo: ${LBUF} m → Enter para aplicarlo · Backspace corrige`
               : `Tramo ${f1(Math.hypot((DDRAW.cur||DDRAW.pts[0]).x-DDRAW.pts[DDRAW.pts.length-1].x,(DDRAW.cur||DDRAW.pts[0]).y-DDRAW.pts[DDRAW.pts.length-1].y))} m · tocá el próximo quiebre · tipeá un largo + Enter · Shift = ángulo libre · doble clic o Enter termina · Backspace borra el último punto · Esc cancela`);
   else if(TOOL==='rejilla') h='Rejilla: tocá sobre un ducto para agregar una · tocá sobre una existente para sacarla · para repartir varias parejas, usá el panel del ducto';
+  else if(TOOL==='abertura') h=enLat()?'Las aberturas se ubican en Planta':'Abertura: tocá la pared donde va (se pega a la más cercana) · después la arrastrás por la pared y le cambiás el ancho en el panel';
   else if(TOOL==='cota') h=CDRAW?'Tocá el segundo punto (se endereza sola si está casi recta · Shift = libre) · Esc cancela':'Cota: tocá el primer punto de la medida (se imanta a equipos, esquinas y ductos)';
   else if(VIEW==='lateral'&&TOOL==='select') h='Vista lateral, mirando desde '+nomLado(ladoActual())+': arrastrá los equipos para correrlos o subirlos (la planta no cambia) · tocá un equipo para verlo de frente o de costado · con Texto, Flecha, Ducto y Cota dibujás en esta vista · podés cargar el corte del arquitecto de fondo · todo a escala';
   else h={select:'Arrastrá equipos (los de pared pasan a la pared más cercana) y nombres · fondo vacío = desplazar · rueda o dos dedos = zoom · Supr quita · Ctrl+Z deshace',
@@ -1236,6 +1282,7 @@ const CON_FLUJO=['pw','po','si_siroco','si_central','tc'];
 const f1=v=>String(Math.round(v*10)/10).replace('.',',');
 const f2=v=>String(Math.round(v*100)/100).replace('.',',');   // medidas con 2 decimales
 const alcDe=u=>(+u.alcM>0?+u.alcM:(+u.fa>0?+u.fa:0));
+function setRotulos(v){ saveHistory(); P.rotulos=v==='codigo'?'codigo':'nombre'; syncFlujoUI(); draw(); }
 function setFlujo(est){ saveHistory(); P.flujo=est; syncFlujoUI(); draw(); }
 function setVerAlc(on){ saveHistory(); P.verAlcance=!!on; draw(); }
 function setColores(c){ saveHistory(); P.colores=c==='tipo'?'tipo':'roto'; syncFlujoUI(); draw(); }
@@ -1265,6 +1312,8 @@ function syncFlujoUI(){
   document.getElementById('fl_flechas').classList.toggle('on',est==='flechas');
   document.getElementById('fl_abanico').classList.toggle('on',est==='abanico');
   document.getElementById('chk_alc').checked=P.verAlcance!==false;
+  document.getElementById('rot_nom').classList.toggle('on',P.rotulos!=='codigo');
+  document.getElementById('rot_cod').classList.toggle('on',P.rotulos==='codigo');
 }
 // ── Altura de montaje (m del piso a la base del equipo) ──
 const conAltura=u=>(u.cat==='pw'||u.cat==='ext_exa')&&u.wall!=='ceiling';
@@ -1726,7 +1775,7 @@ function init(){
     if(p.has('sec')) sectoresDesde(secList);
     document.getElementById('save_note').textContent='Esquema reabierto: podés seguir editándolo.';
   } else {
-    P={v:1, amb, room:{largo:urlRoom.largo||10, ancho:urlRoom.ancho||6, alto:urlRoom.alto||3}, roomSrc:urlRoom, vista:'plan', units:[], elems:[]};
+    P={v:1, amb, room:{largo:urlRoom.largo||10, ancho:urlRoom.ancho||6, alto:urlRoom.alto||3}, roomSrc:urlRoom, vista:'plan', rotulos:'codigo', units:[], elems:[]};
     eqList.forEach(it=>{ for(let i=0;i<(it.q||1);i++) P.units.push(buildUnit(it.id||'',it.cat||'pw',it.m||'',it.fa)); });
     if(!P.units.length&&!p.has('eq')){
       P.units=[buildUnit('roto140t','pw','ROTO 140'),buildUnit('roto140t','pw','ROTO 140'),buildUnit('roto90techo','tc','ROTO 90 Techo'),buildUnit('exa140_touch','ext_exa','EXA 140 Touch')];

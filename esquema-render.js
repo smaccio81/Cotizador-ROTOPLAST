@@ -195,7 +195,7 @@ function layout(P){
     });
     // abajo queda lugar para el cuadro de caudales y la escala
     // con cotas en cadena va una línea más (el total), lejos del título
-    return {ml:ch.v.length>1?Math.max(110,out.left+78):Math.max(80,out.left+48), mr:Math.max(60,out.right+20),
+    return {ml:ch.v.length>1?Math.max(110,out.left+78):Math.max(80,out.left+48), mr:Math.max(60,out.right+20,cuadroAncho(P)),
       mt:ch.h.length>1?Math.max(116,out.top+116):Math.max(80,out.top+48), mb:Math.max(volTotal(P).n?114:98,out.bottom+28), out};
   };
   // la escala más grande con la que entra todo (local + lo que queda afuera: sectores, patio, equipos de pared)
@@ -205,6 +205,35 @@ function layout(P){
   let SC=lo; const m=calc(SC);
   const w=L*SC, h=A*SC, maxW=VW-m.ml-m.mr, maxH=VH-m.mt-m.mb;
   return {x:m.ml+(maxW-w)/2, y:m.mt+(maxH-h)/2, w, h, wm:L, hm:A, alto:H, SC, out:m.out};
+}
+/* ── Aberturas ──────────────────────────────────────────────────────────────────
+   abertura: {id,type:'abertura',kind:'puerta'|'porton'|'ventana',wall:'top'|'bottom'|'left'|'right',
+              t (0..1, centro sobre la pared), ancho (m), inv (puerta: bisagra del otro lado)} */
+const AB_NOM={puerta:'Puerta',porton:'Portón',ventana:'Ventana'};
+const AB_ANCHO={puerta:0.9,porton:4,ventana:1.5};
+function aberturaSVG(el,R,on){
+  const W=(el.wall==='left'||el.wall==='right')?R.h:R.w, Lm=(el.wall==='left'||el.wall==='right')?R.hm:R.wm;
+  const t=clamp(+el.t||0.5,0,1), c=t*W;
+  const px=el.wall==='top'||el.wall==='bottom'?R.x+c:(el.wall==='left'?R.x:R.x+R.w);
+  const py=el.wall==='left'||el.wall==='right'?R.y+c:(el.wall==='top'?R.y:R.y+R.h);
+  const ang=WALL_ANG[el.wall]||0, w=clamp(+el.ancho||AB_ANCHO[el.kind]||1,0.2,Lm)*R.SC, h=w/2, k=on?'#2563EB':'#334155';
+  // marco local: la pared sobre el eje x, el interior hacia +y
+  let g=rect(-h,-4,w,8,0,'#fff')+line(-h,-7,-h,7,k,2)+line(h,-7,h,7,k,2);
+  if(el.kind==='puerta'){
+    const hx=el.inv?h:-h, ox=el.inv?-h:h;
+    g+=line(hx,0,hx,w,k,1.8)+`<path d="M${n1(hx)},${n1(w)} A${n1(w)},${n1(w)} 0 0 ${el.inv?1:0} ${n1(ox)},0" fill="none" stroke="${k}" stroke-width="1" stroke-dasharray="4 3"/>`;
+  } else if(el.kind==='porton'){
+    g+=line(-h,0,h,0,k,2.4,'8 5')+rect(-h,2,w,Math.min(10,w*0.08),0,'none',k,0.8,' stroke-dasharray="3 3"');
+  } else {
+    g+=line(-h,-2,h,-2,k,1.2)+line(-h,2,h,2,k,1.2)+line(-h,0,h,0,k,0.6);
+  }
+  const hit=rect(-h-4,-12,w+8,(el.kind==='puerta'?w:0)+24,0,'transparent');
+  const a=toAbs(px,py,ang,0,-17), vert=el.wall==='left'||el.wall==='right';
+  const lbl=text(a.x,a.y,`${AB_NOM[el.kind]||'Abertura'} ${fmtM(+el.ancho||AB_ANCHO[el.kind]||1)}`,8,k,{rot:vert?-90:0,w:600});
+  return `<g class="e" data-eid="${esc(el.id)}"><g transform="translate(${n1(px)},${n1(py)}) rotate(${ang})">${hit}${g}</g>${lbl}</g>`;
+}
+function aberturasPlan(P,R,sel){
+  return (P.elems||[]).filter(e=>e.type==='abertura'&&!e.lat&&WALLS.includes(e.wall)).map(e=>aberturaSVG(e,R,e.id===sel)).join('');
 }
 /* ── Sectores anexos ────────────────────────────────────────────────────────────
    Espacio contiguo que sirve el mismo sistema por conducto (vestidores, depósitos…).
@@ -366,6 +395,9 @@ function unitPlan(u,R,sel,labels,o){
     lbl=text(a.x,a.y,u.name.replace('Portatil ','').replace('ROTO ','R'),8,m.col);
   }
   // La etiqueta va aparte (encima de todo) y se puede arrastrar: corrimiento lblDx/lblDy.
+  const cod=o.cod&&o.cod[u.uid];
+  if(cod&&lbl){ const mm=lbl.match(/<text x="([-\d.]+)" y="([-\d.]+)"/);
+    if(mm){ let lx=+mm[1], ly=+mm[2]; const dx=lx-p.x, dy=ly-p.y, d=Math.hypot(dx,dy); if(d>1){ lx+=dx/d*6; ly+=dy/d*6; } lbl=globito(lx,ly,cod,m.col); } }
   if(alcLbl&&labels) labels.push(`<g class="alc">${alcLbl}</g>`);
   if(lbl&&labels) labels.push(`<g class="l" data-lbl="${esc(u.uid)}" transform="translate(${n1(u.lblDx||0)},${n1(u.lblDy||0)})">${lbl}</g>`);
   return `<g class="u" data-uid="${esc(u.uid)}"${sel?' filter="url(#selGlow)"':''}>${g}</g>`;
@@ -430,6 +462,35 @@ function scaleBar(x,y,SC){
   const m=SC>80?1:SC>30?2:SC>15?5:SC>6?10:20, px=m*SC, c='#475569';
   return rect(x,y-3,px/2,6,0,c)+rect(x+px/2,y-3,px/2,6,0,'#fff',c,1)+rect(x,y-3,px,6,0,'none',c,1)
     +text(x,y+13,'0',8,c,{w:600})+text(x+px,y+13,m+' m',8,c,{w:600});
+}
+/* ── Rótulos con código (R-01 inyección, E-01 extracción) y cuadro de referencias ──
+   P.rotulos: 'codigo' = globito con el código en el dibujo + cuadro con los modelos · otro = nombre */
+const conCodigos=P=>!!P&&P.rotulos==='codigo';
+function codigos(P){
+  const byUid={}, idx={}, rows=[]; let nR=0, nE=0;
+  (P.units||[]).filter(u=>u.placed).forEach(u=>{
+    const k=u.cat+'|'+(u.eid||u.name);
+    if(!(k in idx)){ const iny=isInFlow(u); idx[k]=rows.length;
+      rows.push({code:(iny?'R-':'E-')+String(iny?++nR:++nE).padStart(2,'0'), name:u.name, n:0, cat:u.cat, iny}); }
+    const r=rows[idx[k]]; r.n++; byUid[u.uid]=r.code;
+  });
+  rows.sort((a,b)=>(b.iny-a.iny)||a.code.localeCompare(b.code));
+  return {byUid, rows};
+}
+const GLOB_R=12;
+function globito(x,y,code,col){ return circle(x,y,GLOB_R,'#fff',col,1.6)+text(x,y,code,7.5,col,{halo:false}); }
+const CUADRO_W=180;
+const cuadroAncho=P=>conCodigos(P)&&codigos(P).rows.length?CUADRO_W+24:0;
+function cuadroRef(P,y0){
+  const rows=codigos(P).rows; if(!rows.length) return '';
+  const x=VW-CUADRO_W-12, rh=26, h=26+rows.length*rh;
+  let s=rect(x,y0,CUADRO_W,h,6,'rgba(255,255,255,.94)','#cbd5e1',1.2)
+    +text(x+10,y0+13,'REFERENCIAS',8,'#64748b',{anchor:'start',halo:false});
+  rows.forEach((r,i)=>{
+    const cy=y0+26+i*rh+rh/2-2, col=(PAL[r.cat]||PAL.pw).col, nom=r.name.length>22?r.name.slice(0,21)+'…':r.name;
+    s+=globito(x+10+GLOB_R,cy,r.code,col)+text(x+16+GLOB_R*2,cy,nom+(r.n>1?' × '+r.n:''),9,'#1e293b',{anchor:'start',halo:false});
+  });
+  return s;
 }
 const BAL_W=230;
 // ¿De qué lado va el cuadro de caudales? Donde menos equipos de la pared Sur (y sus flechas) caen.
@@ -682,7 +743,7 @@ function latLayout(P,us){
   let bot=0; const bg=bgLatDe(P);
   if(bg&&bg.url){ const mpp=+bg.mpp>0?+bg.mpp:Lc/(bg.w||1), bx=+bg.x||0, by=+bg.y||0;
     x0=Math.min(x0,bx); x1=Math.max(x1,bx+bg.w*mpp); top=Math.max(top,H-by); bot=Math.max(0,by+bg.h*mpp-H); }
-  const ml=96, mr=50, mt=110, mb=secs.length?128:96;
+  const ml=96, mr=Math.max(50,cuadroAncho(P)), mt=110, mb=secs.length?128:96;
   const Wm=x1-x0, SC=Math.min((VW-ml-mr)/Wm,(VH-mt-mb)/(top+bot));
   const LX=ml+((VW-ml-mr)-Wm*SC)/2-x0*SC;
   const FY=VH-mb-bot*SC-((VH-mt-mb)-(top+bot)*SC)/2;           // piso
@@ -692,7 +753,7 @@ function latLayout(P,us){
 }
 function lateral(P,us,opts){
   opts=opts||{};
-  const o={verAlc:P.verAlcance!==false, conDucto:conDucto(P,layout(P),us)};
+  const o={verAlc:P.verAlcance!==false, conDucto:conDucto(P,layout(P),us), cod:conCodigos(P)?codigos(P).byUid:null};
   const G=opts.G||latLayout(P,us), {LX,LY,LW,LH,SC,FY,Lc,H}=G, c=corteDe(P);
   LAT={LX,LY,LW,LH,SC,FY,Lc,corte:c,G};
   let s='';
@@ -764,8 +825,9 @@ function lateral(P,us,opts){
 function unitLateral(u,x,end,G,i,n,o,P){
   const {LX,LY,LW,LH,SC,FY,Lc,H}=G;
   const m=PAL[u.cat]||PAL.pw, bW=Math.min(u.bodyW*SC,LW*0.3), bH=u.bodyH*SC;
-  const lbl=u.name.replace('Extractor ','').replace(' Touch','').replace(' Std','');
-  const lbl2=lbl.split(' ').slice(0,2).join(' ');
+  const cod=o&&o.cod&&o.cod[u.uid];
+  const lbl=cod||u.name.replace('Extractor ','').replace(' Touch','').replace(' Std','');
+  const lbl2=cod||lbl.split(' ').slice(0,2).join(' ');
   let s='', base=null, lx=false, ducto='';
   switch(u.cat){
     case 'tc':{
@@ -775,7 +837,7 @@ function unitLateral(u,x,end,G,i,n,o,P){
       s+=rect(x-r,LY-2,2*r,6,1,m.col);
       const fa=LH*0.6;
       if(!u.sinFlecha&&!(o.conDucto&&o.conDucto.has(u.uid))) s+=arrow(x,LY+6,x,LY+6+fa,AIR_IN,2)+arrow(x-r,LY+6,x-r-fa*0.35,LY+6+fa*0.8,AIR_IN,1.6)+arrow(x+r,LY+6,x+r+fa*0.35,LY+6+fa*0.8,AIR_IN,1.6);
-      s+=text(x,LY-bH-9,u.name.replace('Techo','').trim(),8,m.col);
+      s+=text(x,LY-bH-9,cod||u.name.replace('Techo','').trim(),8,m.col);
       break;
     }
     case 'pw':case 'ext_exa':{
@@ -946,10 +1008,11 @@ function build(P,opts){
   } else {
     s+=roomPlan(R,opts.bg!==undefined?opts.bg:P.bg,P);
     s+=sectoresPlan(P,R,opts.sel);                // sectores anexos pegados al local
+    s+=aberturasPlan(P,R,opts.sel);               // puertas, portones y ventanas sobre las paredes
     s+=ductosPlan(P,R,opts.sel);                  // los ductos van debajo de los equipos
     if(opts.ddraft) s+=ductoSVG(opts.ddraft,R,false,true);
     // primero los exteriores (detrás), después el resto; las etiquetas, arriba de todo
-    const labels=[], o={flujo:P.flujo||'flechas', verAlc:P.verAlcance!==false, conDucto:conDucto(P,R,us)};
+    const labels=[], o={flujo:P.flujo||'flechas', verAlc:P.verAlcance!==false, conDucto:conDucto(P,R,us), cod:conCodigos(P)?codigos(P).byUid:null};
     us.filter(isExternal).forEach(u=>{ s+=unitPlan(u,R,u.uid===opts.sel,labels,o); });
     us.filter(u=>!isExternal(u)).forEach(u=>{ s+=unitPlan(u,R,u.uid===opts.sel,labels,o); });
     s+=labels.join('');
@@ -969,6 +1032,7 @@ function build(P,opts){
     s+=scaleBar(sx,Math.min(VH-16,R.y+R.h+R.out.bottom+18),R.SC);
   }
   s+=(view==="lateral"?"":compass(P))+(opts.sinBalance?'':balance(us,lado,P));
+  if(!opts.sinBalance&&conCodigos(P)) s+=cuadroRef(P,view!=='lateral'&&!P.sinNorte?80:36);
   if(P.amb) s+=text(16,22,P.amb+(view==='lateral'?' — vista lateral':' — planta'),12,'#0D1B2E',{anchor:'start',halo:false});
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${VH}" width="${VW}" height="${VH}">${s}</svg>`;
   return {inner:s, svg, R, RL:view==='lateral'?LAT:null, W:VW, H:VH};
@@ -1038,5 +1102,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,build,imagenModo,imagenSVG,toPNG,version:13};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,AB_ANCHO,build,imagenModo,imagenSVG,toPNG,version:14};
 })(window);
