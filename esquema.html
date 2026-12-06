@@ -6,7 +6,7 @@
 <title>Esquema de Instalación — Simple Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="esquema-render.js?v=14"></script>
+<script src="esquema-render.js?v=15"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 :root{--v:#2563EB;--n:#0D1B2E;--go:#1A2840;--am:#F5C400;--r:#e74c3c;--br:#ddd;--gc:#F0F4FF;--f:'Montserrat',sans-serif;}
@@ -184,6 +184,11 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
       <button class="fbtn" id="lado_right" onclick="setLado('right')">Este</button>
     </div>
     <div class="norte-note" id="norte_note"></div>
+  </div>
+
+  <div class="sb-sec" id="otra_box" style="display:none">
+    <div class="sb-title">🏢 Otra planta en este corte</div>
+    <div id="otra_body"></div>
   </div>
 
   <div class="sb-sec" id="sec_box" style="display:none">
@@ -406,6 +411,7 @@ const WALL_NAMES={top:'Norte',bottom:'Sur',left:'Oeste',right:'Este',ceiling:'Te
 
 // ══ ESTADO ════════════════════════════════════════════════════════════════════
 const SVG=document.getElementById('cv');
+let OTROS=[];               // los otros esquemas del presupuesto (para sumar la planta alta o baja en el corte)
 let P=null;                 // proyecto editable (lo que se guarda con la cotización)
 let VIEW='plan', TOOL='select', SELECTED=null, DRAG=null, ADRAW=null, PLACE_ID=null;
 let CAL=null, BGDRAG=null, EDIT_ID=null, R=null, RL=null, HISTORY=[], UIDN=1;   // CAL: calibración en curso · BGDRAG: moviendo el plano
@@ -1200,11 +1206,41 @@ function setLado(w){
   if(!enLat()) setView('lateral'); else { renderSidebar(); updateHint(); draw(); }
 }
 function setCorte(c){ setLado(c==='trans'?'left':'bottom'); }
+// ── Otra planta en el corte: el esquema de otro ambiente, arriba o abajo de este ──
+function renderOtra(){
+  const box=document.getElementById('otra_box'); box.style.display=enLat()?'':'none'; if(!enLat()) return;
+  const o=P.otraPlanta, body=document.getElementById('otra_body');
+  const lista=OTROS.filter(x=>x.proj&&x.proj.room&&x.id!==EDIT_ID);
+  if(!lista.length&&!o){ body.innerHTML='<div class="norte-note" style="text-align:left">Para sumar la planta alta o baja, primero hacé el esquema de ese ambiente desde el cotizador. Después la elegís acá.</div>'; return; }
+  const ops=['<option value="">— Ninguna —</option>',...lista.map(x=>`<option value="${esc(x.id)}"${o&&o.esqId===x.id?' selected':''}>${esc(x.amb||x.proj.amb||'Esquema')}</option>`)];
+  if(o&&!lista.some(x=>x.id===o.esqId)) ops.push(`<option value="${esc(o.esqId||'')}" selected>${esc(o.amb||'Esquema')} (como quedó)</option>`);
+  let h=`<div class="sp-row"><label>Ambiente</label><select onchange="setOtra(this.value)">${ops.join('')}</select></div>`;
+  if(o){
+    const niv=o.nivel!=null&&o.nivel!==''?+o.nivel:ER.otraNivelDef(P);
+    h+=`<div class="facing-row"><button class="fbtn${o.pos!=='abajo'?' on':''}" onclick="setOtraPos('arriba')">⬆ Arriba</button><button class="fbtn${o.pos==='abajo'?' on':''}" onclick="setOtraPos('abajo')">⬇ Abajo</button></div>
+      <div class="sp-row"><label>Nivel (m)</label><input type="number" step="0.05" value="${r2(niv)}" onchange="setOtraNum('nivel',this.value)"></div>
+      <div class="sp-row"><label>Correr (m)</label><input type="number" step="0.1" value="${r2(+o.dx||0)}" onchange="setOtraNum('dx',this.value)"></div>
+      <div class="norte-note" style="text-align:left">Nivel = altura de su piso respecto del de este local (abajo, negativo); viene con el alto + 0,20 m de losa. Correr = cuánto se corre a lo largo para alinearla con el corte. Sus equipos se mueven en su propio esquema.</div>`;
+  }
+  body.innerHTML=h;
+}
+function setOtra(id){
+  saveHistory();
+  if(!id) delete P.otraPlanta;
+  else { const x=OTROS.find(y=>y.id===id); if(!x) return; P.otraPlanta={esqId:id, amb:x.amb||x.proj.amb||'', pos:'arriba', nivel:null, dx:0, proj:x.proj}; }
+  renderOtra(); draw();
+}
+function setOtraPos(p){ const o=P.otraPlanta; if(!o) return; saveHistory(); o.pos=p; o.nivel=null; renderOtra(); draw(); }
+function setOtraNum(k,v){
+  const o=P.otraPlanta; if(!o) return; const n=parseFloat(String(v).replace(',','.')); if(isNaN(n)) return;
+  saveHistory(); o[k]=r2(n); if(k==='nivel') o.pos=n<0?'abajo':'arriba'; renderOtra(); draw();
+}
 function syncCorteUI(){
   const a=ladoActual(), sel=document.getElementById('lado_sel');
   Object.keys(LADOS).forEach(w=>{ const b=document.getElementById('lado_'+w); b.textContent=nomLadoCorto(w); b.classList.toggle('on',w===a); });
   sel.innerHTML=Object.keys(LADOS).map(w=>`<option value="${w}"${w===a?' selected':''}>👁 Mirar desde ${nomLado(w)}</option>`).join('');
   sel.style.display=enLat()?'':'none';
+  renderOtra();
 }
 function setView(v){
   if(TOOL==='calib'||TOOL==='movebg'){ TOOL='select'; CAL=null; BGDRAG=null; document.getElementById('tool_select').classList.add('active'); }
@@ -1756,7 +1792,9 @@ function init(){
 
   // Proyecto guardado: lo deja el cotizador en localStorage antes de abrir esta ventana
   let saved=null;
-  try{ const h=JSON.parse(localStorage.getItem('sc_esq_edit')||'null'); if(h&&EDIT_ID&&h.editId===EDIT_ID&&h.proj&&h.proj.v) saved=h.proj; }catch(e){}
+  try{ const h=JSON.parse(localStorage.getItem('sc_esq_edit')||'null');
+    if(h&&EDIT_ID&&h.editId===EDIT_ID&&h.proj&&h.proj.v) saved=h.proj;
+    if(h&&Array.isArray(h.otros)) OTROS=h.otros; }catch(e){}
 
   if(saved){
     P=saved;
@@ -1784,6 +1822,7 @@ function init(){
     autoPlace(false);
     if(EDIT_ID) document.getElementById('save_note').textContent='Este esquema era una imagen fija: se rearmó desde cero. A partir de ahora queda editable.';
   }
+  if(P.otraPlanta){ const x=OTROS.find(y=>y.id===P.otraPlanta.esqId); if(x&&x.proj) P.otraPlanta.proj=x.proj; }
   // de qué ambiente de la cotización es (para no mezclarlo con otro al reabrirlo)
   if(p.get('ambId')) P.ambId=p.get('ambId');
   if(P.amb) document.getElementById('amb_nombre').textContent='— '+P.amb;

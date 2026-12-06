@@ -6,7 +6,7 @@
 <title>Cotizador Simple Clima v4</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="esquema-render.js?v=14"></script>
+<script src="esquema-render.js?v=15"></script>
 <style>
 :root{
   --v:#5188B8;--n:#2A4763;--go:#33557A;--gc:#F4F7FA;
@@ -2713,6 +2713,17 @@ function _ambDeEsq(it){
   if(p.ambId){ const i=(S.ambientes||[]).findIndex(a=>a.id===p.ambId); if(i>=0) return i; }
   return (S.ambientes||[]).findIndex((a,i)=>_ambNom(i)===(p.amb||''));
 }
+// Copia liviana de un esquema para dibujarlo dentro de otro (sin fondos ni su propia otra planta)
+function _projLiviano(p){ const q={...p}; delete q.bg; delete q.bgLat; delete q.otraPlanta; return q; }
+// Los esquemas que suman otra planta en el corte se actualizan con lo último de esa planta (y se redibujan)
+function _syncOtras(){
+  (S.esqUrls||[]).forEach(it=>{
+    const o=it.proj&&it.proj.otraPlanta; if(!o||!o.esqId) return;
+    const src=S.esqUrls.find(x=>x.id===o.esqId&&x.proj); if(!src) return;
+    const nv=_projLiviano(src.proj);
+    if(JSON.stringify(nv)!==JSON.stringify(o.proj)){ it.proj={...it.proj, otraPlanta:{...o, proj:nv}}; it.url=''; }
+  });
+}
 function abrirEsquema(editId){
   // Las cantidades que se ven en pantalla (S.qi / S.qe) recién pasan al ambiente al cambiar de
   // ambiente u opción: se guardan ahora para que el esquema traiga lo que está cargado.
@@ -2755,7 +2766,9 @@ function abrirEsquema(editId){
   }
   if(editId) params.set('editId',editId);
   // El proyecto editable viaja por localStorage (misma página, puede pesar más que una URL)
-  const _hand=p=>localStorage.setItem('sc_esq_edit', JSON.stringify({editId:editId||null, proj:p||null}));
+  // los otros esquemas del presupuesto, livianos: para sumar la planta alta o baja en el corte
+  const otros=(S.esqUrls||[]).filter(x=>x.source==='esquema'&&x.proj&&x.id!==editId).map(x=>({id:x.id, amb:x.proj.amb||'', proj:_projLiviano(x.proj)}));
+  const _hand=p=>localStorage.setItem('sc_esq_edit', JSON.stringify({editId:editId||null, proj:p||null, otros}));
   try{ _hand(_it&&_it.proj); }
   catch(e){ // sin lugar para el plano de fondo: va el esquema sin la imagen del plano (el editor avisa)
     try{ _hand(_it&&_it.proj&&_sinBgUrl(_it).proj); }catch(e2){}
@@ -2774,8 +2787,9 @@ window.addEventListener('message',e=>{
     } else {
       S.esqUrls.push({id:'ei'+Date.now(),url:dataURL||'',caption:'',source:'esquema',proj});
     }
+    _syncOtras();
     renderEsqGallery();
-    if(!dataURL) regenEsquemas();
+    regenEsquemas();
     if(!e.data.auto&&typeof showToast==='function') showToast('Esquema actualizado · guardá el presupuesto (💾) para que quede');
   }
 });
