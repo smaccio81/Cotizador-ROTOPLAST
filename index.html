@@ -1304,6 +1304,15 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);min-height:100vh;f
         </div>
       </div>
 
+      <!-- FLETE: costo interno (Rosario → destino), no aparece en presupuesto -->
+      <div class="comrow" style="background:#f0f7ff;border-color:#b3d0f0;">
+        <label><input type="checkbox" id="chk_flete" checked onchange="togFlete()">Flete de equipos <span style="font-size:10px;color:#aaa;font-weight:400;">(se suma al costo interno, no aparece en presupuesto)</span></label>
+        <div class="cpct" id="flete_box">
+          <input type="number" id="flete_pct" value="4" min="0" max="100" step="0.5" oninput="calcEco()">
+          <span>% sobre costo de equipos <b id="flete_usd" style="color:var(--n);"></b></span>
+        </div>
+      </div>
+
       <!-- Resumen capturable -->
       <div id="resumen_interno_cap">
         <div class="ri-tit">📊 Resumen Interno — <span id="ri_nombre">Proyecto</span> <span id="ri_opact" style="font-size:10px;font-weight:600;color:#b59b20;text-transform:none;letter-spacing:0;"></span></div>
@@ -1317,6 +1326,7 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);min-height:100vh;f
         <div class="ri-grid">
           <div class="ri-card"><div class="rl">Costo Equipos</div><div class="rv" id="ri_ceq">—</div></div>
           <div class="ri-card"><div class="rl">Costo M.O.</div><div class="rv" id="ri_cmo">—</div></div>
+          <div class="ri-card" id="ri_flete_card"><div class="rl">Flete (interno)</div><div class="rv" id="ri_flete">—</div></div>
           <div class="ri-card"><div class="rl">Costo Total</div><div class="rv" id="ri_ctot">—</div></div>
           <div class="ri-card r" id="ri_com_card" style="display:none;"><div class="rl">Comisión (interno)</div><div class="rv" id="ri_com">—</div></div>
           <div class="ri-card r" id="ri_desc_card" style="display:none;"><div class="rl">Descuento cliente</div><div class="rv" id="ri_desc">—</div></div>
@@ -2797,6 +2807,18 @@ function getViatMonto(){
   const tdia=parseFloat(document.getElementById('viat_tdia').value)||0;
   return km*tkm + dias*tdia;
 }
+// FLETE: costo interno de traer los equipos; nunca va al precio de venta
+function togFlete(){
+  const on=fleteOn();
+  document.getElementById('flete_box').style.display=on?'flex':'none';
+  document.getElementById('ri_flete_card').style.display=on?'block':'none';
+  calcEco();
+}
+function fleteOn(){return document.getElementById('chk_flete').checked;}
+// % sobre el costo de equipos (inyección + extracción + portátiles + accesorios); por defecto 4%
+function getFleteMonto(costoEq){
+  return fleteOn()?costoEq*(parseFloat(document.getElementById('flete_pct').value)||0)/100:0;
+}
 function viatMostrar(){return S.viat&&document.getElementById('chk_viat_show').checked;}
 function getDescMonto(ventaTotal){
   if(!S.desc)return 0;
@@ -2840,7 +2862,8 @@ function _ecoCalc(pick){
   const cMo=vMo*moFr;
   // VIÁTICOS: siempre suman al costo; si "mostrar", también al precio de venta
   const cViat=getViatMonto();
-  const ctot=ceq+cext+cMo+cViat;
+  const cFlete=getFleteMonto(ceq+cext);
+  const ctot=ceq+cext+cMo+cViat+cFlete;
   const vtotBruto=veq+vext+vMo+(viatMostrar()?cViat:0);
   // DESCUENTO: afecta precio de venta (cliente lo ve)
   const descMonto=getDescMonto(vtotBruto);
@@ -2849,7 +2872,7 @@ function _ecoCalc(pick){
   const com=S.com?(veq+vext)*S.pCom/100:0;
   const margen=vNeta-ctot-com; // margen neto = venta - costo - comision
   const mpct=ctot>0?(margen/ctot*100).toFixed(1):0;
-  return {moIny,moExt,moIV,moEV,moFr,ceq,cext,qI,qE,cMo,cViat,ctot,descMonto,vNeta,com,margen,mpct,mQi,mQe};
+  return {moIny,moExt,moIV,moEV,moFr,ceq,cext,qI,qE,cMo,cViat,cFlete,ctot,descMonto,vNeta,com,margen,mpct,mQi,mQe};
 }
 // Comparativa interna cuando algún ambiente tiene opciones alternativas:
 // una fila por opción = total del proyecto si se elige esa (el resto de ambientes con su opción activa).
@@ -2886,8 +2909,10 @@ function renderEcoOpciones(){
 function calcEco(){
   saveAmbState();
   S.pCom=parseFloat(document.getElementById('pct_com').value)||0;
-  const {moIny,moExt,moIV,moEV,moFr,ceq,cext,qI,qE,cMo,cViat,ctot,descMonto,vNeta,com,margen,mpct,mQi,mQe}=
+  const {moIny,moExt,moIV,moEV,moFr,ceq,cext,qI,qE,cMo,cViat,cFlete,ctot,descMonto,vNeta,com,margen,mpct,mQi,mQe}=
     _ecoCalc(amb=>({qi:ambQi(amb),qe:ambQe(amb)}));
+  document.getElementById('ri_flete').textContent=f(cFlete);
+  document.getElementById('flete_usd').textContent=cFlete>0?'= '+f(cFlete):'';
   renderEcoOpciones();
 
   const nom=clienteNom('Proyecto');
@@ -2957,6 +2982,13 @@ function calcEco(){
     rows+=`<tr class="sec"><td colspan="6">ACCESORIOS</td></tr>`;
     Object.entries(mQaComp).forEach(([id,q])=>{const acc=ACC_BASE.find(a=>a.id===id);if(!acc)return;const pc=getP(id,'c'),pp=getP(id,'p');rows+=`<tr><td style="font-weight:600;">${acc.n} <span style="color:#bbb;font-weight:400;font-size:10px;">(con equipo de techo)</span></td><td style="text-align:center;">${q}</td><td style="text-align:right;color:#aaa;">USD ${fn(pc)}</td><td style="text-align:right;color:#2563EB;font-weight:700;">USD ${fn(pp)}</td><td style="text-align:right;">USD ${fn(q*pc)}</td><td style="text-align:right;font-weight:700;">USD ${fn(q*pp)}</td></tr>`;});
     Object.entries(mQaOpt).forEach(([id,q])=>{const acc=ACC_BASE.find(a=>a.id===id);if(!acc)return;const pc=getP(id,'c'),pp=getP(id,'p');rows+=`<tr><td style="font-weight:600;">${acc.n}</td><td style="text-align:center;">${q}</td><td style="text-align:right;color:#aaa;">USD ${fn(pc)}</td><td style="text-align:right;color:#2563EB;font-weight:700;">USD ${fn(pp)}</td><td style="text-align:right;">USD ${fn(q*pc)}</td><td style="text-align:right;font-weight:700;">USD ${fn(q*pp)}</td></tr>`;});
+  }
+  // COSTOS INTERNOS sin precio de venta: flete y viáticos absorbidos (para que el TOTAL NETO cierre con el detalle)
+  const cViatAbs=viatMostrar()?0:cViat;
+  if(cFlete>0||cViatAbs>0){
+    rows+=`<tr class="sec"><td colspan="6">COSTOS INTERNOS</td></tr>`;
+    if(cFlete>0)rows+=`<tr><td style="font-weight:600;">Flete de equipos <span style="color:#bbb;font-weight:400;font-size:10px;">(${document.getElementById('flete_pct').value}% del costo de equipos)</span></td><td colspan="3"></td><td style="text-align:right;">USD ${fn(cFlete)}</td><td style="text-align:right;color:#bbb;">—</td></tr>`;
+    if(cViatAbs>0)rows+=`<tr><td style="font-weight:600;">Viáticos y traslado <span style="color:#bbb;font-weight:400;font-size:10px;">(absorbido)</span></td><td colspan="3"></td><td style="text-align:right;">USD ${fn(cViatAbs)}</td><td style="text-align:right;color:#bbb;">—</td></tr>`;
   }
   // DESCUENTO: resta precio al cliente → aparece en tabla de detalle
   if(S.desc&&descMonto>0){
