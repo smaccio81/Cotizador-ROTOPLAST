@@ -647,6 +647,37 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);min-height:100vh;f
   .acts{justify-content:stretch;}
   .acts .btn{flex:1;justify-content:center;}
 }
+/* ====== INICIO (portada) — lógica en inicio.js ====== */
+.ini-tipo-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;}
+.ini-tipo-row>span{font-size:10px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.6px;}
+.ini-tipo{display:flex;gap:3px;background:var(--gc);border:1px solid var(--br);padding:3px;border-radius:7px;}
+.ini-tipo button{border:none;background:none;font-family:var(--f);font-size:11px;font-weight:600;color:#778;padding:6px 12px;border-radius:5px;cursor:pointer;}
+.ini-tipo button.active{background:#fff;color:var(--n);box-shadow:0 1px 3px rgba(0,0,0,.12);}
+.ini-cards{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:12px;align-items:start;}
+.ini-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;border:1.5px solid var(--br);border-radius:9px;background:#fff;padding:14px;font-family:var(--f);transition:all .15s;min-height:112px;}
+button.ini-card{cursor:pointer;}
+button.ini-card:hover{border-color:var(--v);box-shadow:0 2px 8px rgba(81,136,184,.18);}
+.ini-card .ini-ic{font-size:22px;margin-bottom:2px;}
+.ini-card b{font-size:13px;color:var(--n);}
+.ini-card>span{font-size:10.5px;color:#888;line-height:1.4;}
+.ini-card input{width:100%;margin-top:6px;border:1.5px solid var(--br);border-radius:5px;padding:7px 9px;font-family:var(--f);font-size:12px;}
+.ini-cli-res{width:100%;margin-top:4px;max-height:190px;overflow:auto;}
+.ini-cli-it{display:block;width:100%;text-align:left;border:none;background:none;padding:6px 8px;border-radius:5px;font-family:var(--f);font-size:11.5px;font-weight:600;color:var(--n);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ini-cli-it:hover{background:var(--gc);}
+.ini-cli-it small{color:#999;font-size:10px;font-weight:400;margin-left:6px;}
+.ini-sub{font-size:9px;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:.6px;padding:4px 8px 2px;}
+.ini-vacio{font-size:11px;color:#aaa;padding:10px 8px;text-align:center;}
+.ini-tag{font-size:8.5px;font-weight:700;letter-spacing:.5px;padding:2px 6px;border-radius:3px;margin-right:6px;vertical-align:1px;}
+.ini-tag.p{background:#E3EDF6;color:var(--go);}
+.ini-tag.pt{background:#E6F4EA;color:#256B3A;}
+.ini-tag.al{background:#FAEEDA;color:#633806;}
+.ini-abierto{font-size:9px;color:#16a34a;font-weight:700;margin-left:6px;}
+.ini-buscar{width:100%;border:1.5px solid var(--br);border-radius:5px;padding:7px 10px;font-family:var(--f);font-size:12px;margin-bottom:10px;}
+@media(max-width:768px){.ini-cards{grid-template-columns:1fr 1fr;gap:8px;}.ini-cards>.ini-card:nth-child(3){grid-column:1/-1;}.ini-card{min-height:0;padding:11px;}.ini-card>span{display:none;}
+  #ini_recientes .budget-item{flex-wrap:wrap;}
+  #ini_recientes .budget-info{flex:1 1 100%;min-width:0;}
+  #ini_recientes .budget-actions{width:100%;}
+  #ini_recientes .budget-actions .btn{flex:1;justify-content:center;}}
 </style>
 <!-- Firebase SDK -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -664,6 +695,9 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);min-height:100vh;f
     <button class="sb-toggle" onclick="toggleSidebar()" title="Colapsar">&#9776;</button>
   </div>
   <div class="sb-nav">
+    <button class="sb-item" id="sbi_inicio" onclick="goInicio()">
+      <span class="si-icon">&#127968;</span><span class="si-text">Inicio</span>
+    </button>
     <div class="sb-label">Clientes</div>
     <button class="sb-item" id="sbi_clientes" onclick="goSection('clientes')">
       <span class="si-icon">&#128101;</span><span class="si-text">Clientes</span>
@@ -730,6 +764,56 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);min-height:100vh;f
     <button class="mbtn" onclick="setMode('pt')" id="mPT">&#127939; Port&#225;til</button>
     <button class="mbtn" onclick="setMode('al')" id="mAL">&#127914; Alquiler</button>
   </div>
+</div>
+
+<!-- INICIO (portada) — lógica en inicio.js -->
+<div id="dIN" style="display:none;">
+<div class="main">
+  <div class="panel">
+    <div class="ph"><div class="ic">&#10133;</div><h2>Nuevo presupuesto</h2></div>
+    <div class="pb">
+      <div class="ini-tipo-row">
+        <span>Tipo</span>
+        <div class="ini-tipo" id="ini_tipo">
+          <button data-m="p" onclick="iniSetModo('p')">&#128208; Proyecto</button>
+          <button data-m="pt" onclick="iniSetModo('pt')">&#127939; Port&#225;til</button>
+          <button data-m="al" onclick="iniSetModo('al')">&#127914; Alquiler</button>
+        </div>
+      </div>
+      <div class="ini-cards">
+        <button class="ini-card" onclick="iniNuevo()">
+          <div class="ini-ic">&#128196;</div><b>En blanco</b><span>Arranc&#225; de cero, sin cliente cargado.</span>
+        </button>
+        <button class="ini-card" onclick="iniCRM()">
+          <div class="ini-ic">&#128203;</div><b>Cliente del CRM</b><span>En el CRM toc&#225; "Pasar al cotizador" y despu&#233;s ac&#225;.</span>
+        </button>
+        <div class="ini-card">
+          <div class="ini-ic">&#128101;</div><b>Cliente guardado</b>
+          <input type="text" id="ini_cli_q" placeholder="Buscar por nombre, empresa o ciudad..." oninput="iniFiltrarClientes(this.value)">
+          <div class="ini-cli-res" id="ini_cli_res"></div>
+        </div>
+      </div>
+      <div id="ini_crm_box" style="display:none;margin-top:14px;">
+        <div class="alrt alrt-i" style="margin-bottom:10px;">No pude leer el portapapeles. Peg&#225; ac&#225; lo copiado desde el CRM (Ctrl+V).</div>
+        <div class="fld"><textarea id="ini_crm_txt" rows="3" placeholder='{"simpleclima":"cliente-v1", ...}'></textarea></div>
+        <div class="acts">
+          <button class="btn btn-o" onclick="document.getElementById('ini_crm_box').style.display='none'">Cancelar</button>
+          <button class="btn btn-v" onclick="iniCRMTexto(document.getElementById('ini_crm_txt').value)">Arrancar con este cliente</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="ph" style="justify-content:space-between;">
+      <div style="display:flex;align-items:center;gap:10px;"><div class="ic">&#128194;</div><h2>&#218;ltimos presupuestos</h2></div>
+      <button class="btn btn-o" style="font-size:10px;padding:5px 11px;background:#fff;" onclick="openGestor()">Ver todos &#8594;</button>
+    </div>
+    <div class="pb">
+      <input type="text" class="ini-buscar" id="ini_pres_q" placeholder="&#128269; Buscar por cliente, nombre o n&#250;mero (P-2026-...)" oninput="iniFiltrarPresupuestos(this.value)">
+      <div id="ini_recientes"></div>
+    </div>
+  </div>
+</div>
 </div>
 
 <!-- MODO PROYECTO -->
@@ -2161,6 +2245,7 @@ const S={vol:0,aT:0,aC:0,pE:60,ren:0,sectores:[],qi:{},qe:{},qa:{},com:false,pCo
 // ====== MODE ======
 function setMode(m){
   S.modo=m;
+  const din=document.getElementById('dIN');if(din)din.style.display='none'; // sale de la portada
   document.getElementById('dP').style.display=m==='p'?'block':'none';
   document.getElementById('dPT').style.display=m==='pt'?'block':'none';
   document.getElementById('dAL').style.display=m==='al'?'block':'none';
@@ -2178,8 +2263,8 @@ function setMode(m){
 
 // ====== STEPS ======
 function goStep(n){
-  // Los pasos son del modo Proyecto
-  if(S.modo!=='p')setMode('p');
+  // Los pasos son del modo Proyecto (setMode también saca la portada)
+  setMode('p');
   // Ocultar sec_clientes
   const sc=document.getElementById('sec_clientes');
   if(sc) sc.classList.remove('active');
@@ -4261,13 +4346,14 @@ async function _guardarPresupuesto(modo){
   try{
     await _cloudSave(id,snap);
     S._budgetId=id; S._budgetName=nm;
+    if(typeof iniGuardado==='function')iniGuardado();
     showToast((actualizar?'💾 Cambios guardados':(_db?'☁️ Guardado en la nube':'💾 Presupuesto guardado'))+' · '+nm);
     renderBudgetList();
   }catch(e){alert('Error al guardar: '+e.message);}
 }
-async function loadBudget(id){
-  const b=await _cloudGet(id);if(!b)return;
-  if(!confirm('¿Cargar "'+b.name+'"? Los datos actuales se perderán.'))return;
+async function loadBudget(id,opts={}){
+  const b=await _cloudGet(id);if(!b)return false;
+  if(!opts.sinConfirmar&&!confirm('¿Cargar "'+b.name+'"? Los datos actuales se perderán.'))return false;
   const st=b.state||{};
   const {ambientes,ambActivo,qi,qe,esqUrls,...restState}=st;
   Object.assign(S,restState);
@@ -4301,6 +4387,8 @@ async function loadBudget(id){
   if(st.modo)setMode(st.modo);
   S._budgetId=b.id||id; S._budgetName=b.name;   // al guardar, se puede actualizar este mismo
   closeGestor();showToast('✅ Cargado: '+b.name);schedulePreviewUpdate();
+  if(typeof iniGuardado==='function')iniGuardado();
+  return true;
 }
 async function renameBudget(id){
   const entries=await _cloudGetAll();
@@ -4552,7 +4640,7 @@ function _setSidebarActive(id){
 function goSection(s){
   if(s==='clientes'){
     // Clientes vive en la vista Proyecto: recordar el modo para volver al cargar un cliente
-    if(S.modo!=='p'){S._modoPrev=S.modo;setMode('p');}
+    if(S.modo!=='p'){S._modoPrev=S.modo;setMode('p');} else setMode('p');
     [1,2,3,4,5].forEach(n=>{const e=document.getElementById('step'+n);if(e)e.classList.remove('active');});
     const spt=document.getElementById('sec_portatiles');
     if(spt) spt.classList.remove('active');
@@ -4561,7 +4649,7 @@ function goSection(s){
     _setSidebarActive('sbi_clientes');
     loadClients();
   } else if(s==='portatiles'){
-    if(S.modo!=='p') setMode('p');
+    setMode('p');
     [1,2,3,4,5].forEach(n=>{const e=document.getElementById('step'+n);if(e)e.classList.remove('active');});
     const sc=document.getElementById('sec_clientes');
     if(sc) sc.classList.remove('active');
@@ -4975,6 +5063,7 @@ async function importFromCRMText(txt){
 
 </script>
 <script src="alquiler.js?v=1"></script>
+<script src="inicio.js?v=1"></script>
 
 <!-- TOAST NOTIFICATION -->
 <div id="toast_notif"></div>
