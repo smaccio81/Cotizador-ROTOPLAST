@@ -207,10 +207,10 @@ function layout(P){
   return {x:m.ml+(maxW-w)/2, y:m.mt+(maxH-h)/2, w, h, wm:L, hm:A, alto:H, SC, out:m.out};
 }
 /* ── Aberturas ──────────────────────────────────────────────────────────────────
-   abertura: {id,type:'abertura',kind:'puerta'|'porton'|'ventana',wall:'top'|'bottom'|'left'|'right',
+   abertura: {id,type:'abertura',kind:'puerta'|'porton'|'ventana'|'vano',wall:'top'|'bottom'|'left'|'right',
               t (0..1, centro sobre la pared), ancho (m), inv (puerta: bisagra del otro lado)} */
-const AB_NOM={puerta:'Puerta',porton:'Portón',ventana:'Ventana'};
-const AB_ANCHO={puerta:0.9,porton:4,ventana:1.5};
+const AB_NOM={puerta:'Puerta',porton:'Portón',ventana:'Ventana',vano:'Vano'};
+const AB_ANCHO={puerta:0.9,porton:4,ventana:1.5,vano:1.2};
 function aberturaSVG(el,R,on){
   const W=(el.wall==='left'||el.wall==='right')?R.h:R.w, Lm=(el.wall==='left'||el.wall==='right')?R.hm:R.wm;
   const t=clamp(+el.t||0.5,0,1), c=t*W;
@@ -224,9 +224,9 @@ function aberturaSVG(el,R,on){
     g+=line(hx,0,hx,w,k,1.8)+`<path d="M${n1(hx)},${n1(w)} A${n1(w)},${n1(w)} 0 0 ${el.inv?1:0} ${n1(ox)},0" fill="none" stroke="${k}" stroke-width="1" stroke-dasharray="4 3"/>`;
   } else if(el.kind==='porton'){
     g+=line(-h,0,h,0,k,2.4,'8 5')+rect(-h,2,w,Math.min(10,w*0.08),0,'none',k,0.8,' stroke-dasharray="3 3"');
-  } else {
+  } else if(el.kind==='ventana'){
     g+=line(-h,-2,h,-2,k,1.2)+line(-h,2,h,2,k,1.2)+line(-h,0,h,0,k,0.6);
-  }
+  }   // vano: solo el hueco en la pared
   const hit=rect(-h-4,-12,w+8,(el.kind==='puerta'?w:0)+24,0,'transparent');
   const a=toAbs(px,py,ang,0,-17), vert=el.wall==='left'||el.wall==='right';
   const lbl=text(a.x,a.y,`${AB_NOM[el.kind]||'Abertura'} ${fmtM(+el.ancho||AB_ANCHO[el.kind]||1)}`,8,k,{rot:vert?-90:0,w:600});
@@ -249,6 +249,19 @@ function sectoresPlan(P,R,sel){
     return `<g class="s" data-sid="${esc(x.id)}">${g}</g>`;
   }).join('');
 }
+// ¿En qué sector anexo cae un punto de la planta (m, desde la esquina del local)? null = en ninguno
+function sectorEn(P,q){
+  const e=1e-6;
+  return (P.sectores||[]).filter(z=>!z.oculto).find(z=>{ const d=secDims(z), x=+z.x||0, y=+z.y||0;
+    return q.x>=x-e&&q.x<=x+d.w+e&&q.y>=y-e&&q.y<=y+d.h+e; })||null;
+}
+const dentroLocal=(P,q)=>q.x>=0&&q.x<=(+P.room.largo||10)&&q.y>=0&&q.y<=(+P.room.ancho||6);
+// El espacio (local o sector) donde está un punto del dibujo, en px: hasta ahí llega el aire de un portátil
+function espacioPx(P,R,p){
+  if(P){ const q={x:(p.x-R.x)/R.SC, y:(p.y-R.y)/R.SC};
+    if(!dentroLocal(P,q)){ const z=sectorEn(P,q); if(z){ const d=secDims(z); return {x:R.x+(+z.x||0)*R.SC, y:R.y+(+z.y||0)*R.SC, w:d.w*R.SC, h:d.h*R.SC}; } } }
+  return {x:R.x, y:R.y, w:R.w, h:R.h};
+}
 function unitPos(u,R){
   if(suelto(u)) return {x:R.x+(+u.mx||0)*R.SC, y:R.y+(+u.my||0)*R.SC};
   if(onWall(u)){
@@ -260,7 +273,7 @@ function unitPos(u,R){
       case 'right':  return {x:R.x+R.w,   y:R.y+R.h*t};
     }
   }
-  return {x:R.x+R.w*clamp(u.fx==null?0.5:u.fx,0,1), y:R.y+R.h*clamp(u.fy==null?0.5:u.fy,0,1)};
+  return {x:R.x+R.w*(u.fx==null?0.5:+u.fx), y:R.y+R.h*(u.fy==null?0.5:+u.fy)};
 }
 // Posición horizontal (0..1) del equipo en la vista lateral (corte Norte→Sur visto desde el Este)
 function planFrac(u,largo){
@@ -382,7 +395,7 @@ function unitPlan(u,R,sel,labels,o){
     const ang=WALL_ANG[u.facing]||0;
     const bW=Math.max(u.bodyW*SC,14), bD=Math.max(u.bodyH*SC,10);
     // hasta la pared hacia la que sopla
-    const hasta={top:p.y-R.y, bottom:R.y+R.h-p.y, left:p.x-R.x, right:R.x+R.w-p.x}[u.facing||'top']-bD/2-4;
+    const E=espacioPx(o.P,R,p), hasta={top:p.y-E.y, bottom:E.y+E.h-p.y, left:p.x-E.x, right:E.x+E.w-p.x}[u.facing||'top']-bD/2-4;
     const faLen=alc>0?clamp(alc*SC,10,Math.max(10,hasta)):roomMin*0.3;
     let s=rect(-bW/2,-bD/2,bW,bD,4,m.fill,m.col,2);
     s+=lamas(-bW/2+3,-bD/2+3,bW-6,bD*0.3,m.col,Math.max(2,Math.round(bW/9)),true);   // frente (rejilla)
@@ -690,9 +703,14 @@ function posPlanM(u,P){
 }
 // Posición sobre el eje del corte (m). propia: true si se corrió a mano en el corte
 function latPos(u,P){
-  const k='lx_'+corteDe(P);
-  if(u[k]!=null&&u[k]!=='') return {a:latEje(P,+u[k]), propia:true};
-  return {a:axDe(P,posPlanM(u,P)), propia:false};
+  const k='lx_'+corteDe(P), q=posPlanM(u,P);
+  let a=axDe(P,q), sec=null;
+  const z=!onWall(u)&&!suelto(u)&&!dentroLocal(P,q)?sectorEn(P,q):null;
+  if(z){ const ls=latSectores(P).find(x=>x.z===z);
+    if(ls){ const c=corteDe(P), d=secDims(z), Lc=largoCorte(P), b0=c==='trans'?(+z.y||0):(+z.x||0), b1=b0+(c==='trans'?d.h:d.w);
+      a=ls.a0+(a-(espejo(P)?Lc-b1:b0)); sec={h:ls.h, a0:ls.a0, a1:ls.a1}; } }
+  if(u[k]!=null&&u[k]!=='') return {a:latEje(P,+u[k]), propia:true, sec};
+  return {a, propia:false, sec};
 }
 // ¿Está en una de las dos paredes que corta el corte? 'ini' (izquierda del dibujo) | 'fin' (derecha) | null
 function latEnd(u,P){
@@ -860,7 +878,8 @@ function lateral(P,us,opts){
   us.forEach(u=>{
     const end=latEnd(u,P), k=end||('f'+u.uid); idx[k]=idx[k]||0;
     const lp=latPos(u,P), x=LX+lp.a*SC;
-    rs.push({u,lp,r:unitLateral(u,x,end,G,idx[k],tot[k],o,P)});
+    const Gu=lp.sec?{...G, LY:FY-lp.sec.h*SC, LH:lp.sec.h*SC, E0:LX+lp.sec.a0*SC, E1:LX+lp.sec.a1*SC}:G;   // en un sector: su techo es otro
+    rs.push({u,lp,r:unitLateral(u,x,end,Gu,idx[k],tot[k],o,P)});
     idx[k]++;
   });
   rs.forEach(({r})=>{ if(r.ducto) s+=r.ducto; });     // los ductos que salen de los Siroco, debajo de los equipos
@@ -1015,11 +1034,14 @@ function unitLateral(u,x,end,G,i,n,o,P){
     }
     case 'po':{
       lx=true;
-      const w=Math.max(bW,14), h=Math.max(bH,10), fa=alcDe(u)>0?Math.min(alcDe(u)*SC,LW*0.9):LW*0.3;
+      const w=Math.max(bW,14), h=Math.max(bH,10);
       const c=corteDe(P), d=((c==='long'&&u.facing==='left')||(c==='trans'&&u.facing==='top')?-1:1)*(espejo(P)?-1:1);
+      // el aire llega hasta la pared del espacio donde está (el local o su sector)
+      const e0=G.E0!=null?G.E0:LX, e1=G.E1!=null?G.E1:LX+LW, lib=Math.max(12,(d>0?e1-(x+w/2):(x-w/2)-e0)-4);
+      const fa=Math.min(alcDe(u)>0?alcDe(u)*SC:LW*0.3,lib);
       s+=rect(x-w/2,FY-h-4,w,h,3,m.fill,m.col,1.5)+circle(x-w/2+4,FY-2,2.5,m.col)+circle(x+w/2-4,FY-2,2.5,m.col);
       if(!u.sinFlecha) s+=arrow(x+d*w/2,FY-h/2-4,x+d*(w/2+fa),FY-h/2-4,AIR_PO,2);
-      s+=text(x,FY-h-14,u.name.replace('Portatil ','R').replace('ROTO ','R'),7,m.col);
+      s+=text(x,FY-h-14,cod||u.name.replace('Portatil ','R').replace('ROTO ','R'),7,m.col);
       break;
     }
   }
@@ -1064,7 +1086,7 @@ function build(P,opts){
     s+=ductosPlan(P,R,opts.sel);                  // los ductos van debajo de los equipos
     if(opts.ddraft) s+=ductoSVG(opts.ddraft,R,false,true);
     // primero los exteriores (detrás), después el resto; las etiquetas, arriba de todo
-    const labels=[], o={flujo:P.flujo||'flechas', verAlc:P.verAlcance!==false, conDucto:conDucto(P,R,us), cod:conCodigos(P)?codigos(P).byUid:null};
+    const labels=[], o={P, flujo:P.flujo||'flechas', verAlc:P.verAlcance!==false, conDucto:conDucto(P,R,us), cod:conCodigos(P)?codigos(P).byUid:null};
     us.filter(isExternal).forEach(u=>{ s+=unitPlan(u,R,u.uid===opts.sel,labels,o); });
     us.filter(u=>!isExternal(u)).forEach(u=>{ s+=unitPlan(u,R,u.uid===opts.sel,labels,o); });
     s+=labels.join('');
@@ -1154,5 +1176,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:15};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:16};
 })(window);
