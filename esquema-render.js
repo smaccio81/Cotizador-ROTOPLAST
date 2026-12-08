@@ -212,11 +212,14 @@ function layout(P){
               t (0..1, centro sobre la pared), ancho (m), inv (puerta: bisagra del otro lado)} */
 const AB_NOM={puerta:'Puerta',porton:'Portón',ventana:'Ventana',vano:'Vano'};
 const AB_ANCHO={puerta:0.9,porton:4,ventana:1.5,vano:1.2};
-function aberturaSVG(el,R,on){
-  const W=(el.wall==='left'||el.wall==='right')?R.h:R.w, Lm=(el.wall==='left'||el.wall==='right')?R.hm:R.wm;
+function aberturaSVG(el,R,on,P){
+  let B={x:R.x,y:R.y,w:R.w,h:R.h,wm:R.wm,hm:R.hm};   // el local, o el sector donde está la abertura
+  if(el.sid){ const z=(P&&P.sectores||[]).find(q=>q.id===el.sid); if(!z||z.oculto) return '';
+    const d=secDims(z); B={x:R.x+(+z.x||0)*R.SC, y:R.y+(+z.y||0)*R.SC, w:d.w*R.SC, h:d.h*R.SC, wm:d.w, hm:d.h}; }
+  const W=(el.wall==='left'||el.wall==='right')?B.h:B.w, Lm=(el.wall==='left'||el.wall==='right')?B.hm:B.wm;
   const t=clamp(+el.t||0.5,0,1), c=t*W;
-  const px=el.wall==='top'||el.wall==='bottom'?R.x+c:(el.wall==='left'?R.x:R.x+R.w);
-  const py=el.wall==='left'||el.wall==='right'?R.y+c:(el.wall==='top'?R.y:R.y+R.h);
+  const px=el.wall==='top'||el.wall==='bottom'?B.x+c:(el.wall==='left'?B.x:B.x+B.w);
+  const py=el.wall==='left'||el.wall==='right'?B.y+c:(el.wall==='top'?B.y:B.y+B.h);
   const ang=WALL_ANG[el.wall]||0, w=clamp(+el.ancho||AB_ANCHO[el.kind]||1,0.2,Lm)*R.SC, h=w/2, k=on?'#2563EB':'#334155';
   // marco local: la pared sobre el eje x, el interior hacia +y
   let g=rect(-h,-4,w,8,0,'#fff')+line(-h,-7,-h,7,k,2)+line(h,-7,h,7,k,2);
@@ -234,21 +237,78 @@ function aberturaSVG(el,R,on){
   return `<g class="e" data-eid="${esc(el.id)}"><g transform="translate(${n1(px)},${n1(py)}) rotate(${ang})">${hit}${g}</g>${lbl}</g>`;
 }
 function aberturasPlan(P,R,sel){
-  return (P.elems||[]).filter(e=>e.type==='abertura'&&!e.lat&&WALLS.includes(e.wall)).map(e=>aberturaSVG(e,R,e.id===sel)).join('');
+  return (P.elems||[]).filter(e=>e.type==='abertura'&&!e.lat&&WALLS.includes(e.wall)).map(e=>aberturaSVG(e,R,e.id===sel,P)).join('');
 }
 /* ── Sectores anexos ────────────────────────────────────────────────────────────
    Espacio contiguo que sirve el mismo sistema por conducto (vestidores, depósitos…).
    sector: {id, nom, largo, ancho, alto, x, y (m: esquina sup. izq. respecto del local), rot (0|90), oculto} */
 function secDims(x){ const r=(+x.rot||0)%180===90; return {w:r?(+x.ancho||1):(+x.largo||1), h:r?(+x.largo||1):(+x.ancho||1)}; }
 function sectoresPlan(P,R,sel){
+  const L=R.wm, A=R.hm, SC=R.SC, st=gridStep(SC), e=0.02;
+  let borra='';
   return (P.sectores||[]).filter(x=>!x.oculto).map(x=>{
     const d=secDims(x), X=R.x+(+x.x||0)*R.SC, Y=R.y+(+x.y||0)*R.SC, w=d.w*R.SC, h=d.h*R.SC, on=x.id===sel;
     const fs=clamp(Math.min(w,h)*0.13,8,12);
-    let g=rect(X,Y,w,h,0,'#f1f5f9',on?'#ca8a04':'#1a2030',on?3:2);
+    let g;
+    if(x.unido){   // parte del mismo local (galpón en L, en T…)
+      const x0=+x.x||0, y0=+x.y||0;
+      g=rect(X,Y,w,h,0,'#f8fafc');
+      for(let gx=Math.ceil((x0+e)/st)*st; gx<x0+d.w-e; gx+=st) g+=line(R.x+gx*SC,Y,R.x+gx*SC,Y+h,'#e2e8f0',0.6);
+      for(let gy=Math.ceil((y0+e)/st)*st; gy<y0+d.h-e; gy+=st) g+=line(X,R.y+gy*SC,X+w,R.y+gy*SC,'#e2e8f0',0.6);
+      g+=rect(X,Y,w,h,0,'none',on?'#ca8a04':'#1a2030',3);
+      // la pared que comparte con el local no existe: se borra (queda un solo contorno)
+      const seg=(a,b,f,hz)=>{ const lo=Math.max(a,0), hi=Math.min(b,hz?L:A); if(hi-lo<=e) return;
+        borra+=hz?line(R.x+lo*SC+4,R.y+f*SC,R.x+hi*SC-4,R.y+f*SC,'#f8fafc',5):line(R.x+f*SC,R.y+lo*SC+4,R.x+f*SC,R.y+hi*SC-4,'#f8fafc',5); };
+      if(Math.abs(y0+d.h)<e) seg(x0,x0+d.w,0,true);
+      if(Math.abs(y0-A)<e) seg(x0,x0+d.w,A,true);
+      if(Math.abs(x0+d.w)<e) seg(y0,y0+d.h,0,false);
+      if(Math.abs(x0-L)<e) seg(y0,y0+d.h,L,false);
+    } else g=rect(X,Y,w,h,0,'#f1f5f9',on?'#ca8a04':'#1a2030',on?3:2);
     g+=text(X+w/2,Y+h/2-fs*0.7,x.nom||'Sector anexo',fs,'#475569');
     g+=text(X+w/2,Y+h/2+fs*0.7,`${fmtNum(+x.largo||0)} × ${fmtNum(+x.ancho||0)} m`,Math.max(7,fs*0.85),'#64748b',{w:600});
     return `<g class="s" data-sid="${esc(x.id)}">${g}</g>`;
-  }).join('');
+  }).join('')+borra;
+}
+// Paredes de los sectores donde se puede colgar o abrir algo: {sid, side, x0,y0,x1,y1 (m), len}.
+// No cuentan las que coinciden con una pared del local (es la compartida). soloUnidos: solo los "parte del mismo local"
+function paredesSectores(P,soloUnidos){
+  const L=+P.room.largo||10, A=+P.room.ancho||6, e=0.02, out=[];
+  (P.sectores||[]).filter(z=>!z.oculto&&(!soloUnidos||z.unido)).forEach(z=>{
+    const d=secDims(z), x=+z.x||0, y=+z.y||0;
+    const lados={top:[x,y,x+d.w,y], bottom:[x,y+d.h,x+d.w,y+d.h], left:[x,y,x,y+d.h], right:[x+d.w,y,x+d.w,y+d.h]};
+    Object.entries(lados).forEach(([side,[x0,y0,x1,y1]])=>{
+      const hz=side==='top'||side==='bottom';
+      const enLinea=hz?(Math.abs(y0)<e||Math.abs(y0-A)<e):(Math.abs(x0)<e||Math.abs(x0-L)<e);
+      const solapa=hz?Math.min(x1,L)-Math.max(x0,0)>e:Math.min(y1,A)-Math.max(y0,0)>e;
+      if(enLinea&&solapa) return;
+      out.push({sid:z.id, side, x0, y0, x1, y1, len:hz?d.w:d.h});
+    });
+  });
+  return out;
+}
+// Hasta dónde llega el aire (px) desde p en la dirección (dx,dy): el local y sus sectores unidos son un solo espacio;
+// un sector aparte (vestidor) es su propio espacio. null = p está fuera de todo
+function alcanceUnion(P,R,p,dx,dy){
+  const room={x:R.x,y:R.y,w:R.w,h:R.h};
+  let rs=[room];
+  if(P){
+    const sr=z=>{ const d=secDims(z); return {x:R.x+(+z.x||0)*R.SC, y:R.y+(+z.y||0)*R.SC, w:d.w*R.SC, h:d.h*R.SC}; };
+    const q={x:(p.x-R.x)/R.SC, y:(p.y-R.y)/R.SC}, e=0.05, L=+P.room.largo||10, A=+P.room.ancho||6;
+    const enLocal=q.x>=-e&&q.x<=L+e&&q.y>=-e&&q.y<=A+e, z=enLocal?null:sectorEn(P,q);
+    rs=z&&!z.unido?[sr(z)]:[room,...(P.sectores||[]).filter(x=>!x.oculto&&x.unido).map(sr)];
+  }
+  const dentro=(r,pt,t)=>pt.x>=r.x-t&&pt.x<=r.x+r.w+t&&pt.y>=r.y-t&&pt.y<=r.y+r.h+t;
+  let cur={x:p.x,y:p.y}, tot=0;
+  for(let k=0;k<8;k++){
+    let best=null;
+    rs.forEach(r=>{ if(!dentro(r,cur,1)) return; const d=hastaPared(cur,dx,dy,r); if(d!=null&&(best==null||d>best)) best=d; });
+    if(best==null) return k?tot:null;
+    tot+=best; cur={x:cur.x+dx*best, y:cur.y+dy*best};
+    const sig={x:cur.x+dx*2, y:cur.y+dy*2};
+    if(!rs.some(r=>dentro(r,sig,0))) return tot;
+    tot+=2; cur=sig;
+  }
+  return tot;
 }
 // ¿En qué sector anexo cae un punto de la planta (m, desde la esquina del local)? null = en ninguno
 function sectorEn(P,q){
@@ -305,8 +365,8 @@ function unitPlan(u,R,sel,labels,o){
     const vertical=libre?Math.abs(dirx)>0.7:(u.wall==='left'||u.wall==='right');
     const lblVert=!libre&&vertical;
     // hasta dónde puede llegar el aire: la pared de enfrente (suelto: el borde del local en su dirección)
-    const profDe=(base)=>{ if(!libre) return (vertical?R.w:R.h)-base;
-      const d=hastaPared(p,dirx,diry,R); return d==null?Math.max(R.w,R.h)*2:Math.max(10,d-base); };
+    const profDe=(base)=>{ const d=alcanceUnion(o.P,R,p,dirx,diry);
+      if(d==null) return libre?Math.max(R.w,R.h)*2:(vertical?R.w:R.h)-base; return Math.max(10,d-base); };
     const bW=Math.max(u.bodyW*SC,10), bD=Math.max(u.bodyH*SC,8);
     const aW=Math.max((u.apW>0?u.apW:u.apR*2)*SC,8);
     let s='', lblY;
@@ -396,7 +456,7 @@ function unitPlan(u,R,sel,labels,o){
     const ang=poAng(u), ar=ang*Math.PI/180;
     const bW=Math.max(u.bodyW*SC,14), bD=Math.max(u.bodyH*SC,10);
     // hasta la pared hacia la que sopla (del local o del sector donde está), en cualquier ángulo
-    const E=espacioPx(o.P,R,p), hp=hastaPared(p,Math.sin(ar),-Math.cos(ar),E), hasta=(hp==null?Math.max(R.w,R.h):hp)-bD/2-4;
+    const hp=alcanceUnion(o.P,R,p,Math.sin(ar),-Math.cos(ar)), hasta=(hp==null?Math.max(R.w,R.h):hp)-bD/2-4;
     const faLen=alc>0?clamp(alc*SC,10,Math.max(10,hasta)):roomMin*0.3;
     let s=rect(-bW/2,-bD/2,bW,bD,4,m.fill,m.col,2);
     s+=lamas(-bW/2+3,-bD/2+3,bW-6,bD*0.3,m.col,Math.max(2,Math.round(bW/9)),true);   // frente (rejilla)
@@ -708,10 +768,10 @@ function posPlanM(u,P){
 function latPos(u,P){
   const k='lx_'+corteDe(P), q=posPlanM(u,P);
   let a=axDe(P,q), sec=null;
-  const z=!onWall(u)&&!suelto(u)&&!dentroLocal(P,q)?sectorEn(P,q):null;
+  const z=!onWall(u)&&!dentroLocal(P,q)?sectorEn(P,q):null;   // también los sueltos y los colgados en un sector
   if(z){ const ls=latSectores(P).find(x=>x.z===z);
     if(ls){ const c=corteDe(P), d=secDims(z), Lc=largoCorte(P), b0=c==='trans'?(+z.y||0):(+z.x||0), b1=b0+(c==='trans'?d.h:d.w);
-      a=ls.a0+(a-(espejo(P)?Lc-b1:b0)); sec={h:ls.h, a0:ls.a0, a1:ls.a1}; } }
+      a=ls.a0+(a-(espejo(P)?Lc-b1:b0)); sec={h:ls.h, a0:ls.a0, a1:ls.a1, unido:!!z.unido}; } }
   if(u[k]!=null&&u[k]!=='') return {a:latEje(P,+u[k]), propia:true, sec};
   return {a, propia:false, sec};
 }
@@ -737,8 +797,10 @@ function latSectores(P){
   // (aunque en la planta queden uno detrás del otro, en la lateral se ven todos)
   // Los que en esta vista quedan detrás o delante del local van juntos, del lado donde está la mayoría
   // (su centro promedio). Cada lado, de izquierda a derecha en el orden de la planta.
-  const orden=(p,q)=>p.cen-q.cen||q.nz-p.nz;
-  const medio=raw.filter(s=>s.a1>e&&s.a0<Lc-e), prom=medio.reduce((t,s)=>t+s.cen,0)/(medio.length||1);
+  const orden=(p,q)=>p.cen-q.cen||q.nz-p.nz, centro=cerca(Lp/2);
+  // parte del mismo local, detrás o delante: queda en su lugar (no se lo saca al costado)
+  raw.forEach(s=>{ if(s.z.unido&&s.a1>e&&s.a0<Lc-e) s.lado=s.nz>centro?'adelante':'atras'; });
+  const medio=raw.filter(s=>s.lado==='cost'&&s.a1>e&&s.a0<Lc-e), prom=medio.reduce((t,s)=>t+s.cen,0)/(medio.length||1);
   const medioIzq=medio.length>0&&prom<Lc/2;
   const izq=[...raw.filter(s=>s.a1<=e), ...(medioIzq?medio:[])].sort(orden);
   const der=[...raw.filter(s=>s.a0>=Lc-e), ...(medioIzq?[]:medio)].sort(orden);
@@ -842,9 +904,9 @@ function lateral(P,us,opts){
   // sectores pegados al local sobre el eje del corte: del más lejano al más cercano (el de adelante tapa)
   const cost=[...G.secs].sort((p,q)=>p.nz-q.nz);
   const tapado=sx=>cost.some(q=>q!==sx&&q.nz>sx.nz&&q.a0<=sx.a0+0.01&&q.a1>=sx.a1-0.01&&q.h>=sx.h-0.01);
-  cost.forEach(({a0,a1,h})=>{
+  cost.forEach(({z,a0,a1,h})=>{
     const X=LX+a0*SC, W=(a1-a0)*SC, Y=FY-h*SC;
-    s+=conBg?rect(X,Y,W,h*SC,0,'none','#64748b',1.2,' stroke-dasharray="6 4"'):rect(X,Y,W,h*SC,0,'#f1f5f9','#1a2030',2);
+    s+=conBg?rect(X,Y,W,h*SC,0,'none','#64748b',1.2,' stroke-dasharray="6 4"'):rect(X,Y,W,h*SC,0,z.unido?'#f8fafc':'#f1f5f9','#1a2030',z.unido?3:2);
   });
   [...cost].reverse().forEach(sx=>{ s+=etiqueta(sx.a0,sx.a1,sx.h,sx.z.nom||'Sector anexo',tapado(sx)?'(detrás)':''); });
   const pisoX0=LX+Math.min(0,G.x0)*SC, pisoX1=LX+Math.max(Lc,G.x1)*SC;
@@ -854,6 +916,10 @@ function lateral(P,us,opts){
     for(let x=LX;x<LX+LW;x+=20) s+=line(x,LY,x-12,LY-12,'#cbd5e1',1);
     for(let x=pisoX0;x<pisoX1;x+=14) s+=line(x,FY,x+10,FY+10,'#cbd5e1',1);
     s+=line(pisoX0,FY,pisoX1,FY,'#1a2030',1.5);
+    // sector unido pegado a un costado: sin pared entre el local y él
+    G.secs.filter(x=>x.z.unido).forEach(x=>{ const hh=Math.min(x.h,H)*SC;
+      if(Math.abs(x.a1)<0.02) s+=line(LX,FY-4,LX,FY-hh+4,'#f8fafc',5);
+      if(Math.abs(x.a0-Lc)<0.02) s+=line(LX+LW,FY-4,LX+LW,FY-hh+4,'#f8fafc',5); });
   }
   // sectores detrás o delante del local (no quedan a un costado en esta vista): contorno punteado
   [...G.otros].sort((p,q)=>q.nz-p.nz).forEach(sx=>{
@@ -876,12 +942,18 @@ function lateral(P,us,opts){
   const vk=vistaKey(P);
   s+=ductosPlan(P,G.R,opts.sel,vk);
   // equipos: de costado o de frente según hacia dónde soplan en la planta (o como se eligió en cada uno)
+  // el local y los sectores unidos pegados a sus costados: un solo espacio para el aire
+  let u0=0, u1=Lc; const uni=G.secs.filter(x=>x.z.unido);
+  [...uni].sort((p,q)=>q.a1-p.a1).forEach(x=>{ if(Math.abs(x.a1-u0)<0.02) u0=x.a0; });
+  [...uni].sort((p,q)=>p.a0-q.a0).forEach(x=>{ if(Math.abs(x.a0-u1)<0.02) u1=x.a1; });
   const idx={}, tot={}, rs=[];
   us.forEach(u=>{ const k=latEnd(u,P)||('f'+u.uid); tot[k]=(tot[k]||0)+1; });
   us.forEach(u=>{
     const end=latEnd(u,P), k=end||('f'+u.uid); idx[k]=idx[k]||0;
     const lp=latPos(u,P), x=LX+lp.a*SC;
-    const Gu=lp.sec?{...G, LY:FY-lp.sec.h*SC, LH:lp.sec.h*SC, E0:LX+lp.sec.a0*SC, E1:LX+lp.sec.a1*SC}:G;   // en un sector: su techo es otro
+    const enUni=!lp.sec||(lp.sec.unido&&lp.sec.a0>=u0-0.02&&lp.sec.a1<=u1+0.02);
+    const Gu={...G, E0:LX+(enUni?u0:lp.sec.a0)*SC, E1:LX+(enUni?u1:lp.sec.a1)*SC};
+    if(lp.sec){ Gu.LY=FY-lp.sec.h*SC; Gu.LH=lp.sec.h*SC; }   // en un sector: su techo es otro
     rs.push({u,lp,r:unitLateral(u,x,end,Gu,idx[k],tot[k],o,P)});
     idx[k]++;
   });
@@ -947,7 +1019,8 @@ function unitLateral(u,x,end,G,i,n,o,P){
         s+=rect(bx,my-uH/2,depth,uH,3,air?'url(#h_pw)':m.fill,m.col,1.5);
         s+=rect(N?LX-6:LX+LW,my-uH/2,6,uH,2,m.col);
         if(air&&!sinFl){
-          const alc=alcDe(u), fa=alc>0?Math.min(alc*SC,LW-6):LW*0.3, dd=N?1:-1, x0=N?LX+3:LX+LW-3;
+          const dd=N?1:-1, x0=N?LX+3:LX+LW-3, lim=(N?(G.E1!=null?G.E1:LX+LW)-x0:x0-(G.E0!=null?G.E0:LX))-3;   // el aire sigue en un sector unido
+          const alc=alcDe(u), fa=alc>0?Math.min(alc*SC,lim):Math.min(LW*0.3,lim);
           s+=flechas(x0,dd,fa);
           if(alc>0&&o.verAlc) s+=text(x0+dd*fa*0.5,my-9,`Alcance ≈ ${fmtNum(alc)} m`,8,'#1d4ed8',{w:600});
         } else if(!air){ const dd=N?-1:1, x0=N?LX-depth-3:LX+LW+depth+3; s+=arrow(x0,my,x0+dd*30,my,AIR_OUT,2); }
@@ -959,7 +1032,8 @@ function unitLateral(u,x,end,G,i,n,o,P){
         s+=rect(bx,my-uH/2,depth,uH,3,air?'url(#h_pw)':m.fill,m.col,1.5);
         s+=rect(d>0?x+depth/2-6:bx,my-uH/2,6,uH,2,m.col);   // boca
         if(air&&!sinFl){
-          const x0=x+d*(depth/2+3), dentro=x0>LX&&x0<LX+LW, lib=Math.max(12,dentro?(d>0?LX+LW-x0:x0-LX)-4:LW*0.5);
+          const e0=G.E0!=null?G.E0:LX, e1=G.E1!=null?G.E1:LX+LW;   // hasta la pared del espacio (local + sectores unidos)
+          const x0=x+d*(depth/2+3), dentro=x0>e0&&x0<e1, lib=Math.max(12,dentro?(d>0?e1-x0:x0-e0)-4:LW*0.5);
           const alc=alcDe(u), fa=alc>0?Math.min(alc*SC,lib):Math.min(LW*0.3,lib);
           s+=flechas(x0,d,fa);
           if(alc>0&&o.verAlc) s+=text(x0+d*fa*0.5,my-9,`Alcance ≈ ${fmtNum(alc)} m`,8,'#1d4ed8',{w:600});
@@ -1179,5 +1253,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:17};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:18};
 })(window);
