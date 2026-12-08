@@ -1201,7 +1201,9 @@ function build(P,opts){
     const sx=lado==='left'?R.x+R.w-gridBarPx(R.SC):R.x;
     s+=scaleBar(sx,Math.min(VH-16,R.y+R.h+R.out.bottom+18),R.SC);
   }
-  s+=(view==="lateral"?"":compass(P))+(opts.sinBalance?'':balance(us,lado,P));
+  // el cuadro de caudales se puede ocultar por vista (P.ocultaBal = {plan, lateral})
+  const sinBal=opts.sinBalance||!!(P.ocultaBal||{})[view==='lateral'?'lateral':'plan'];
+  s+=(view==="lateral"?"":compass(P))+(sinBal?'':balance(us,lado,P));
   if(!opts.sinBalance&&conCodigos(P)) s+=cuadroRef((view==='lateral'?codigosLat(P):codigos(P)).rows,view!=='lateral'&&!P.sinNorte?80:36);
   if(P.amb) s+=text(16,22,P.amb+(view==='lateral'?' — vista lateral':' — planta'),12,'#0D1B2E',{anchor:'start',halo:false});
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${VH}" width="${VW}" height="${VH}">${s}</svg>`;
@@ -1272,5 +1274,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:19};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:20};
 })(window);

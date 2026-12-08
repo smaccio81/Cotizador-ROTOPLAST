@@ -6,7 +6,7 @@
 <title>Esquema de Instalación — Simple Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="esquema-render.js?v=19"></script>
+<script src="esquema-render.js?v=20"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 :root{--v:#2563EB;--n:#0D1B2E;--go:#1A2840;--am:#F5C400;--r:#e74c3c;--br:#ddd;--gc:#F0F4FF;--f:'Montserrat',sans-serif;}
@@ -217,6 +217,9 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
       <button class="fbtn" id="rot_nom" onclick="setRotulos('nombre')">Nombre</button>
       <button class="fbtn" id="rot_cod" onclick="setRotulos('codigo')" title="Globito R-01 / E-01 en el dibujo y un cuadro de referencias con los modelos">Código + cuadro</button>
     </div>
+    <div class="sb-title" style="margin-top:8px">📊 Cuadro de caudales</div>
+    <label class="chk"><input type="checkbox" id="bal_plan" onchange="setVerBal('plan',this.checked)"> Mostrar en la planta</label>
+    <label class="chk"><input type="checkbox" id="bal_lat" onchange="setVerBal('lateral',this.checked)"> Mostrar en la lateral</label>
     <div class="sb-title" style="margin-top:8px">🖼️ Imagen para el presupuesto</div>
     <div class="facing-row">
       <button class="fbtn" id="img_plan" onclick="setImagen('plan')">Planta</button>
@@ -1368,6 +1371,7 @@ const CON_FLUJO=['pw','po','si_siroco','si_central','tc'];
 const f1=v=>String(Math.round(v*10)/10).replace('.',',');
 const f2=v=>String(Math.round(v*100)/100).replace('.',',');   // medidas con 2 decimales
 const alcDe=u=>(+u.alcM>0?+u.alcM:(+u.fa>0?+u.fa:0));
+function setVerBal(vista,on){ saveHistory(); P.ocultaBal=Object.assign({},P.ocultaBal); if(on) delete P.ocultaBal[vista]; else P.ocultaBal[vista]=true; if(!Object.keys(P.ocultaBal).length) delete P.ocultaBal; syncFlujoUI(); draw(); }
 function setRotulos(v){ saveHistory(); P.rotulos=v==='codigo'?'codigo':'nombre'; syncFlujoUI(); draw(); }
 function setFlujo(est){ saveHistory(); P.flujo=est; syncFlujoUI(); draw(); }
 function setVerAlc(on){ saveHistory(); P.verAlcance=!!on; draw(); }
@@ -1400,6 +1404,8 @@ function syncFlujoUI(){
   document.getElementById('chk_alc').checked=P.verAlcance!==false;
   document.getElementById('rot_nom').classList.toggle('on',P.rotulos!=='codigo');
   document.getElementById('rot_cod').classList.toggle('on',P.rotulos==='codigo');
+  document.getElementById('bal_plan').checked=!(P.ocultaBal||{}).plan;
+  document.getElementById('bal_lat').checked=!(P.ocultaBal||{}).lateral;
 }
 // ── Altura de montaje (m del piso a la base del equipo) ──
 const conAltura=u=>(u.cat==='pw'||u.cat==='ext_exa')&&u.wall!=='ceiling';
