@@ -6,7 +6,7 @@
 <title>Esquema de Instalación — Simple Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="esquema-render.js?v=20"></script>
+<script src="esquema-render.js?v=21"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 :root{--v:#2563EB;--n:#0D1B2E;--go:#1A2840;--am:#F5C400;--r:#e74c3c;--br:#ddd;--gc:#F0F4FF;--f:'Montserrat',sans-serif;}
@@ -184,6 +184,14 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
       <button class="fbtn" id="lado_right" onclick="setLado('right')">Este</button>
     </div>
     <div class="norte-note" id="norte_note"></div>
+    <div id="lat_vis" style="display:none">
+      <div class="sb-title" style="margin-top:8px">👁 Equipos en esta lateral</div>
+      <div class="facing-row">
+        <button class="fbtn" onclick="verLatTodos('uno')" title="Deja a la vista uno de cada modelo; los demás se ocultan solo en esta lateral">Uno de cada modelo</button>
+        <button class="fbtn" onclick="verLatTodos('todos')">Todos</button>
+      </div>
+      <div class="norte-note" id="lat_vis_note" style="text-align:left"></div>
+    </div>
   </div>
 
   <div class="sb-sec" id="otra_box" style="display:none">
@@ -452,6 +460,13 @@ function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg
 // ══ DIBUJO ════════════════════════════════════════════════════════════════════
 let _raf=0;
 function draw(){ cancelAnimationFrame(_raf); _raf=0; drawNow(); }
+// Borde de la imagen del presupuesto / PDF: afuera queda gris (solo en el editor, no sale en la imagen)
+function marcoImagen(hs){
+  const W=ER.VW, H=ER.VH, M=99999;
+  return `<g pointer-events="none"><path d="M${-M},${-M}H${M}V${M}H${-M}Z M0,0V${H}H${W}V0Z" fill="#94a3b8" fill-opacity=".35" fill-rule="evenodd"/>`
+    +`<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="#0284c7" stroke-width="${(hs*0.15).toFixed(2)}" stroke-dasharray="${hs*0.8} ${hs*0.5}"/>`
+    +`<text x="2" y="${-hs*0.45}" font-size="${(hs*1.05).toFixed(1)}" font-weight="700" fill="#0369a1" font-family="Montserrat,sans-serif">${VIEW==='lateral'?'Imagen de la lateral':'Imagen de la planta'} para el presupuesto y el PDF (lo gris no sale)</text></g>`;
+}
 function drawSoon(){ if(!_raf) _raf=requestAnimationFrame(()=>{ _raf=0; drawNow(); }); }
 function drawNow(){
   autoSync();
@@ -463,7 +478,7 @@ function drawNow(){
     cdraft:CDRAW?{pts:[CDRAW.a,CDRAW.cur],off:R?16/R.SC:0.8}:null,
     vh:(conPts&&TOOL==='select')?conPts.id:null,
     iman:(TOOL==='ducto'||TOOL==='cota')?IMAN:null});
-  SVG.innerHTML=b.inner; R=b.R; RL=b.RL;
+  SVG.innerHTML=b.inner+marcoImagen(hs); R=b.R; RL=b.RL;
   SVG.classList.toggle('lat',VIEW==='lateral');
   SVG.classList.toggle('t-arrow',TOOL==='arrow');
   SVG.classList.toggle('t-text',TOOL==='text');
@@ -946,7 +961,8 @@ function pedirTexto(valor,etiqueta,ph){
 }
 
 // ── Zoom y desplazamiento (no cambian el esquema ni la imagen: solo cómo se ve) ──
-const VB0={x:0,y:0,w:ER.VW,h:ER.VH};
+// con un margen alrededor, para ver el borde de la imagen que va al presupuesto
+const VB0={x:-30,y:-30*ER.VH/ER.VW,w:ER.VW+60,h:(ER.VW+60)*ER.VH/ER.VW};
 let VB={...VB0};
 function applyVB(){ SVG.setAttribute('viewBox',`${VB.x} ${VB.y} ${VB.w} ${VB.h}`); if(TOOL==='movebg') drawSoon(); } // las manijas del plano mantienen su tamaño en pantalla
 function zoomAt(px,py,k){ // k>1 acerca
@@ -1580,7 +1596,7 @@ function renderSectores(){
 // ══ PANEL ═════════════════════════════════════════════════════════════════════
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function renderSidebar(){
-  renderSelPanel(); renderSectores();
+  renderSelPanel(); renderSectores(); syncLatVis();
   const cnts={}, shown={};
   P.units.forEach(u=>{cnts[u.name]=(cnts[u.name]||0)+1;});
   document.getElementById('eq_list').innerHTML=P.units.length?P.units.map(u=>{
@@ -1611,10 +1627,38 @@ function renderSidebar(){
         <div><div class="eq-name">${esc(u.name.split(' ').slice(0,3).join(' '))}${num}</div><div class="eq-cat">${m.label}</div></div>
         <button class="del-btn" title="Quitar del esquema" onclick="event.stopPropagation();removeUnit('${u.uid}')">✕</button>
       </div>
-      ${wallGrid}${sueltoRow}${facingRow}${placeBtn}${altRow(u)}${alcRow(u)}${flechaRow(u)}${cobertura(u)}
+      ${wallGrid}${sueltoRow}${facingRow}${placeBtn}${altRow(u)}${alcRow(u)}${flechaRow(u)}${cobertura(u)}${latRow(u)}
       <div class="eq-status ${u.placed?'ok':''}">${u.placed?'✔ ':''}${status}</div>
     </div>`;
   }).join(''):'<p style="font-size:11px;color:#aaa;text-align:center;padding:12px;">Sin equipos.<br>Usá el panel de abajo o abrí desde el cotizador.</p>';
+}
+// ── Equipos ocultos en una vista lateral (u['lo_'+vista]): no se dibujan ahí, pero cuentan en el caudal y el cuadro ──
+const kLat=()=>'lo_'+ER.vistaKey(P);
+function latRow(u){
+  if(!enLat()||!u.placed) return '';
+  return `<label class="chk" onclick="event.stopPropagation()"><input type="checkbox" ${u[kLat()]?'':'checked'} onchange="setVerLat('${u.uid}',this.checked)"> Ver en esta lateral</label>`;
+}
+function setVerLat(uid,on){
+  const u=P.units.find(x=>x.uid===uid); if(!u) return;
+  saveHistory(); const k=kLat(); if(on) delete u[k]; else { u[k]=true; if(SELECTED===uid) SELECTED=null; }
+  renderSidebar(); draw();
+}
+function verLatTodos(modo){
+  saveHistory(); const k=kLat(), visto={};
+  P.units.forEach(u=>{
+    if(modo==='todos'||!u.placed){ delete u[k]; return; }
+    const m=u.cat+'|'+(u.eid||u.name);
+    if(visto[m]){ u[k]=true; if(SELECTED===u.uid) SELECTED=null; } else { visto[m]=1; delete u[k]; }
+  });
+  renderSidebar(); draw();
+}
+function syncLatVis(){
+  const box=document.getElementById('lat_vis'); if(!box) return;
+  box.style.display=enLat()?'':'none'; if(!enLat()) return;
+  const k=kLat(), us=P.units.filter(u=>u.placed), oc=us.filter(u=>u[k]).length;
+  document.getElementById('lat_vis_note').textContent=oc
+    ?`Ocultos en esta lateral: ${oc} de ${us.length}. El caudal y el cuadro de referencias cuentan todos. En la planta se ven igual.`
+    :'Se ven todos. Si están uno detrás del otro, dejá uno de cada modelo: el caudal sigue contando todos.';
 }
 function renderLegend(){
   document.getElementById('legend_box').innerHTML=Object.entries(ER.META).map(([c,m])=>
