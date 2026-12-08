@@ -6,7 +6,7 @@
 <title>Esquema de Instalación — Simple Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="esquema-render.js?v=16"></script>
+<script src="esquema-render.js?v=17"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 :root{--v:#2563EB;--n:#0D1B2E;--go:#1A2840;--am:#F5C400;--r:#e74c3c;--br:#ddd;--gc:#F0F4FF;--f:'Montserrat',sans-serif;}
@@ -767,7 +767,7 @@ function renderSelPanel(){
     box.style.display='';
     const suelto=u.wall==='free';
     if(!puedeSoltar){
-      box.innerHTML=`<div class="sb-title" style="color:#b45309">⬚ ${esc(u.name.split(' ').slice(0,3).join(' '))}</div>${flechaRow(u)}`;
+      box.innerHTML=`<div class="sb-title" style="color:#b45309">⬚ ${esc(u.name.split(' ').slice(0,3).join(' '))}</div>${u.cat==='po'?giroPo(u)+'<div class="norte-note" style="text-align:left">Tecla R: girar 15° (Shift+R al revés).</div>':''}${flechaRow(u)}`;
       return;
     }
     box.innerHTML=`<div class="sb-title" style="color:#b45309">⬚ ${esc(u.name.split(' ').slice(0,3).join(' '))}</div>
@@ -1171,7 +1171,7 @@ document.addEventListener('keydown',e=>{
   if(TOOL==='ducto'&&DDRAW&&teclaDucto(e)) return;
   if(TOOL==='cota'&&CDRAW&&e.key==='Escape'){ CDRAW=null; IMAN=null; updateHint(); draw(); return; }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){ e.preventDefault(); doUndo(); return; }
-  if(e.key.toLowerCase()==='r'&&!e.ctrlKey&&!e.metaKey){ const u=P.units.find(x=>x.uid===SELECTED&&x.wall==='free'); if(u){ e.preventDefault(); girar(u.uid,e.shiftKey?-45:45); return; } }
+  if(e.key.toLowerCase()==='r'&&!e.ctrlKey&&!e.metaKey){ const u=P.units.find(x=>x.uid===SELECTED&&(x.wall==='free'||(x.cat==='po'&&x.placed))); if(u){ e.preventDefault(); const st=u.cat==='po'?15:45; girar(u.uid,e.shiftKey?-st:st); return; } }
   if(e.key==='Delete'||e.key==='Backspace'){ e.preventDefault(); deleteSelected(); }
   if(e.key==='Escape'){ PLACE_ID=null; ADRAW=null; if(TOOL==='calib'||TOOL==='movebg') setTool('select'); updateHint(); renderSidebar(); draw(); }
 });
@@ -1314,7 +1314,7 @@ function assignWall(uid,wall){
 }
 function assignFacing(uid,facing){
   const u=P.units.find(x=>x.uid===uid); if(!u) return;
-  saveHistory(); u.facing=facing; renderSidebar(); draw();
+  saveHistory(); u.facing=facing; if(u.cat==='po') u.rot=PO_ANG[facing]; renderSidebar(); draw();
 }
 function startPlace(uid){
   if(enLat()) setView('plan');
@@ -1409,14 +1409,21 @@ function alcRow(u){
     <input type="number" min="1" max="200" step="1" value="${+u.alcM>0?u.alcM:''}" placeholder="${ph}" onchange="setAlc('${u.uid}',this.value)"><span>m</span></div>`;
 }
 // ¿El aire llega a la pared de enfrente? (aviso interno, no va en la imagen)
+// Giro libre del portátil: el aire sale en cualquier ángulo (de a 15°, o el que se escriba)
+function giroPo(u){
+  return `<div class="alc-row" onclick="event.stopPropagation()"><label>Giro</label>
+    <button class="bgs" title="Girar 15° a la izquierda" onclick="girar('${u.uid}',-15)">⟲</button>
+    <input type="number" step="15" value="${Math.round(rotDe(u))}" onchange="setRot('${u.uid}',this.value)">
+    <button class="bgs" title="Girar 15° a la derecha" onclick="girar('${u.uid}',15)">⟳</button></div>`;
+}
 function cobertura(u){
   const alc=alcDe(u); if(!alc||!u.placed) return '';
   const A=+P.room.ancho, L=+P.room.largo; let prof=null;
   if((u.cat==='pw'||((u.cat==='si_siroco'||u.cat==='si_central')&&+u.alcM>0))&&onWall(u))
     prof=(u.wall==='top'||u.wall==='bottom')?A:L;
   else if(u.cat==='po'){
-    const f=u.facing||'top', fx=u.fx==null?0.5:u.fx, fy=u.fy==null?0.5:u.fy;
-    prof={top:fy*A, bottom:(1-fy)*A, left:fx*L, right:(1-fx)*L}[f];
+    const a=rotDe(u)*Math.PI/180, dx=Math.sin(a), dy=-Math.cos(a), x=(u.fx==null?0.5:+u.fx)*L, y=(u.fy==null?0.5:+u.fy)*A;
+    if(x>=0&&x<=L&&y>=0&&y<=A){ const ts=[]; if(dx>1e-9)ts.push((L-x)/dx); if(dx<-1e-9)ts.push(-x/dx); if(dy>1e-9)ts.push((A-y)/dy); if(dy<-1e-9)ts.push(-y/dy); prof=Math.min(...ts); }
   }
   else if(u.wall==='free'&&(u.cat==='pw'||+u.alcM>0)){
     const a=(+u.rot||0)*Math.PI/180, dx=-Math.sin(a), dy=Math.cos(a), x=+u.mx||0, y=+u.my||0;
@@ -1450,8 +1457,11 @@ function volverPared(uid){
   renderSidebar(); draw();
 }
 const normAng=a=>((Math.round(a)%360)+360)%360;
-function girar(uid,d){ const u=P.units.find(x=>x.uid===uid); if(!u) return; saveHistory(); u.rot=normAng((+u.rot||0)+d); renderSidebar(); draw(); }
-function setRot(uid,v){ const u=P.units.find(x=>x.uid===uid); const a=parseFloat(v); if(!u||isNaN(a)) return; saveHistory(); u.rot=normAng(a); renderSidebar(); draw(); }
+const PO_ANG={top:0,right:90,bottom:180,left:270};
+const rotDe=u=>u.rot!=null&&u.rot!==''?+u.rot:(u.cat==='po'?PO_ANG[u.facing||'top']:0);
+function fijarRot(u,a){ u.rot=normAng(a); if(u.cat==='po') u.facing=['top','right','bottom','left'][Math.round(u.rot/90)%4]; }
+function girar(uid,d){ const u=P.units.find(x=>x.uid===uid); if(!u) return; saveHistory(); fijarRot(u,rotDe(u)+d); renderSidebar(); draw(); }
+function setRot(uid,v){ const u=P.units.find(x=>x.uid===uid); const a=parseFloat(String(v).replace(',','.')); if(!u||isNaN(a)) return; saveHistory(); fijarRot(u,a); renderSidebar(); draw(); }
 function fueraDelLocal(u){ const x=+u.mx||0, y=+u.my||0; return x<0||y<0||x>(+P.room.largo||0)||y>(+P.room.ancho||0); }
 
 // ── Sectores anexos ──
@@ -1534,7 +1544,7 @@ function renderSidebar(){
       <button class="wbtn ${on('left')}" onclick="event.stopPropagation();assignWall('${u.uid}','left')">←${wc('left')}</button><div class="wbtn-c">PARED</div><button class="wbtn ${on('right')}" onclick="event.stopPropagation();assignWall('${u.uid}','right')">${wc('right')}→</button>
       <div class="wbtn-sp"></div><button class="wbtn ${on('bottom')}" onclick="event.stopPropagation();assignWall('${u.uid}','bottom')">↓${wc('bottom')}</button><div class="wbtn-sp"></div>
     </div>${u.cat==='ext_exa'?`<button class="wbtn ${on('ceiling')}" style="width:100%;margin-bottom:5px;font-size:9px;" onclick="event.stopPropagation();assignWall('${u.uid}','ceiling')">▲ Techo (con adaptador)</button>`:''}`:'';
-    const facingRow=u.cat==='po'?`<div class="facing-row">${['top','right','bottom','left'].map(f=>`<button class="fbtn ${u.facing===f?'on':''}" onclick="event.stopPropagation();assignFacing('${u.uid}','${f}')">${{top:'↑',right:'→',bottom:'↓',left:'←'}[f]+wc(f)}</button>`).join('')}</div>`:'';
+    const facingRow=u.cat==='po'?`<div class="facing-row">${['top','right','bottom','left'].map(f=>`<button class="fbtn ${rotDe(u)===PO_ANG[f]?'on':''}" onclick="event.stopPropagation();assignFacing('${u.uid}','${f}')">${{top:'↑',right:'→',bottom:'↓',left:'←'}[f]+wc(f)}</button>`).join('')}</div>${giroPo(u)}`:'';
     const sueltoRow=useWall&&u.placed&&u.wall!=='ceiling'?(u.wall==='free'
       ? `<div class="alc-row" onclick="event.stopPropagation()"><label>Giro</label>
           <button class="bgs" title="Girar 45° a la izquierda" onclick="girar('${u.uid}',-45)">⟲</button>

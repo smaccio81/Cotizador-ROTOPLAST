@@ -46,6 +46,7 @@ const onWall=u=>WALL_CATS.includes(u.cat)&&WALLS.includes(u.wall);
 // patio) y giro en grados (rot; 0 = sopla hacia el Sur, igual que uno colgado en la pared Norte).
 const suelto=u=>WALL_CATS.includes(u.cat)&&u.wall==='free';
 // Distancia (px) desde p hasta el borde del local en la dirección (dx,dy); si p está afuera, null.
+const poAng=u=>u.rot!=null&&u.rot!==''?(((+u.rot%360)+360)%360):(WALL_ANG[u.facing]||0);
 function hastaPared(p,dx,dy,R){
   if(p.x<R.x-1||p.x>R.x+R.w+1||p.y<R.y-1||p.y>R.y+R.h+1) return null;
   const ts=[];
@@ -392,10 +393,10 @@ function unitPlan(u,R,sel,labels,o){
     g+=`<g transform="translate(${n1(p.x)},${n1(p.y)})">${caracol(-r*0.15,-r*0.1,r,m.col)}</g>`;
     lbl=text(p.x,p.y+r+12,short,8,m.col);
   } else if(u.cat==='po'){
-    const ang=WALL_ANG[u.facing]||0;
+    const ang=poAng(u), ar=ang*Math.PI/180;
     const bW=Math.max(u.bodyW*SC,14), bD=Math.max(u.bodyH*SC,10);
-    // hasta la pared hacia la que sopla
-    const E=espacioPx(o.P,R,p), hasta={top:p.y-E.y, bottom:E.y+E.h-p.y, left:p.x-E.x, right:E.x+E.w-p.x}[u.facing||'top']-bD/2-4;
+    // hasta la pared hacia la que sopla (del local o del sector donde está), en cualquier ángulo
+    const E=espacioPx(o.P,R,p), hp=hastaPared(p,Math.sin(ar),-Math.cos(ar),E), hasta=(hp==null?Math.max(R.w,R.h):hp)-bD/2-4;
     const faLen=alc>0?clamp(alc*SC,10,Math.max(10,hasta)):roomMin*0.3;
     let s=rect(-bW/2,-bD/2,bW,bD,4,m.fill,m.col,2);
     s+=lamas(-bW/2+3,-bD/2+3,bW-6,bD*0.3,m.col,Math.max(2,Math.round(bW/9)),true);   // frente (rejilla)
@@ -403,7 +404,9 @@ function unitPlan(u,R,sel,labels,o){
     // las flechas salen por el frente (−y local): se espejan
     if(!sinFl) s+=`<g transform="translate(0,${n1(-bD/2-2)}) scale(1,-1)">${flujo(0,0,bW,faLen,AIR_PO,2,est,'gFan_po')}</g>`;
     g+=`<g transform="translate(${n1(p.x)},${n1(p.y)}) rotate(${ang})">${s}</g>`;
-    if(!sinFl&&alc>0&&verAlc) alcLbl=txtAlc(p.x,p.y,ang,-(bD/2+2+faLen*0.55),alc,'#0f766e',u.facing==='left'||u.facing==='right');
+    if(!sinFl&&alc>0&&verAlc){   // el texto del alcance, a lo largo del aire y siempre legible
+      const a=toAbs(p.x,p.y,ang,0,-(bD/2+2+faLen*0.55)); let th=ang-90; if(th>90) th-=180; if(th<=-90) th+=180;
+      alcLbl=text(a.x,a.y,`Alcance ≈ ${fmtNum(alc)} m`,9,'#0f766e',{rot:Math.round(th),w:600}); }
     const a=toAbs(p.x,p.y,ang,0,bD/2+11);
     lbl=text(a.x,a.y,u.name.replace('Portatil ','').replace('ROTO ','R'),8,m.col);
   }
@@ -1035,10 +1038,10 @@ function unitLateral(u,x,end,G,i,n,o,P){
     case 'po':{
       lx=true;
       const w=Math.max(bW,14), h=Math.max(bH,10);
-      const c=corteDe(P), d=((c==='long'&&u.facing==='left')||(c==='trans'&&u.facing==='top')?-1:1)*(espejo(P)?-1:1);
+      const c=corteDe(P), ar=poAng(u)*Math.PI/180, pr=(c==='trans'?-Math.cos(ar):Math.sin(ar))*(espejo(P)?-1:1), d=pr<-1e-6?-1:1;
       // el aire llega hasta la pared del espacio donde está (el local o su sector)
       const e0=G.E0!=null?G.E0:LX, e1=G.E1!=null?G.E1:LX+LW, lib=Math.max(12,(d>0?e1-(x+w/2):(x-w/2)-e0)-4);
-      const fa=Math.min(alcDe(u)>0?alcDe(u)*SC:LW*0.3,lib);
+      const fa=Math.min((alcDe(u)>0?alcDe(u)*SC:LW*0.3)*Math.max(Math.abs(pr),0.3),lib);
       s+=rect(x-w/2,FY-h-4,w,h,3,m.fill,m.col,1.5)+circle(x-w/2+4,FY-2,2.5,m.col)+circle(x+w/2-4,FY-2,2.5,m.col);
       if(!u.sinFlecha) s+=arrow(x+d*w/2,FY-h/2-4,x+d*(w/2+fa),FY-h/2-4,AIR_PO,2);
       s+=text(x,FY-h-14,cod||u.name.replace('Portatil ','R').replace('ROTO ','R'),7,m.col);
@@ -1176,5 +1179,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:16};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:17};
 })(window);
