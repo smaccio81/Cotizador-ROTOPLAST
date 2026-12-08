@@ -267,21 +267,38 @@ function sectoresPlan(P,R,sel){
     g+=text(X+w/2,Y+h/2-fs*0.7,x.nom||'Sector anexo',fs,'#475569');
     g+=text(X+w/2,Y+h/2+fs*0.7,`${fmtNum(+x.largo||0)} × ${fmtNum(+x.ancho||0)} m`,Math.max(7,fs*0.85),'#64748b',{w:600});
     return `<g class="s" data-sid="${esc(x.id)}">${g}</g>`;
-  }).join('')+borra;
+  }).join('')+borra+entreUnidos(P,R);
+}
+// Pared entre dos sectores "parte del mismo local" que se tocan: tampoco existe
+function entreUnidos(P,R){
+  const e=0.02, SC=R.SC, X=v=>R.x+v*SC, Y=v=>R.y+v*SC;
+  const us=(P.sectores||[]).filter(z=>!z.oculto&&z.unido).map(z=>{ const d=secDims(z), x=+z.x||0, y=+z.y||0; return {x0:x,y0:y,x1:x+d.w,y1:y+d.h}; });
+  let out='';
+  us.forEach((a,i)=>us.slice(i+1).forEach(b=>{
+    [[a.x1,b.x0],[a.x0,b.x1]].forEach(([p,q])=>{ if(Math.abs(p-q)>e) return; const lo=Math.max(a.y0,b.y0), hi=Math.min(a.y1,b.y1);
+      if(hi-lo>e) out+=line(X(p),Y(lo)+4,X(p),Y(hi)-4,'#f8fafc',5); });
+    [[a.y1,b.y0],[a.y0,b.y1]].forEach(([p,q])=>{ if(Math.abs(p-q)>e) return; const lo=Math.max(a.x0,b.x0), hi=Math.min(a.x1,b.x1);
+      if(hi-lo>e) out+=line(X(lo)+4,Y(p),X(hi)-4,Y(p),'#f8fafc',5); });
+  }));
+  return out;
 }
 // Paredes de los sectores donde se puede colgar o abrir algo: {sid, side, x0,y0,x1,y1 (m), len}.
 // No cuentan las que coinciden con una pared del local (es la compartida). soloUnidos: solo los "parte del mismo local"
 function paredesSectores(P,soloUnidos){
   const L=+P.room.largo||10, A=+P.room.ancho||6, e=0.02, out=[];
-  (P.sectores||[]).filter(z=>!z.oculto&&(!soloUnidos||z.unido)).forEach(z=>{
-    const d=secDims(z), x=+z.x||0, y=+z.y||0;
-    const lados={top:[x,y,x+d.w,y], bottom:[x,y+d.h,x+d.w,y+d.h], left:[x,y,x,y+d.h], right:[x+d.w,y,x+d.w,y+d.h]};
-    Object.entries(lados).forEach(([side,[x0,y0,x1,y1]])=>{
-      const hz=side==='top'||side==='bottom';
-      const enLinea=hz?(Math.abs(y0)<e||Math.abs(y0-A)<e):(Math.abs(x0)<e||Math.abs(x0-L)<e);
-      const solapa=hz?Math.min(x1,L)-Math.max(x0,0)>e:Math.min(y1,A)-Math.max(y0,0)>e;
-      if(enLinea&&solapa) return;
-      out.push({sid:z.id, side, x0, y0, x1, y1, len:hz?d.w:d.h});
+  const rs=(P.sectores||[]).filter(z=>!z.oculto).map(z=>{ const d=secDims(z), x=+z.x||0, y=+z.y||0; return {z,x0:x,y0:y,x1:x+d.w,y1:y+d.h}; });
+  rs.filter(r=>!soloUnidos||r.z.unido).forEach(r=>{
+    const lados={top:[r.y0,true,r.x0,r.x1], bottom:[r.y1,true,r.x0,r.x1], left:[r.x0,false,r.y0,r.y1], right:[r.x1,false,r.y0,r.y1]};
+    Object.entries(lados).forEach(([side,[f,hz,p0,p1]])=>{
+      const tapa=[];   // tramos de esta pared que no son pared (los comparte con el local o con otro sector unido)
+      if(hz?(Math.abs(f)<e||Math.abs(f-A)<e):(Math.abs(f)<e||Math.abs(f-L)<e)) tapa.push(hz?[0,L]:[0,A]);
+      if(r.z.unido) rs.forEach(o=>{ if(o===r||!o.z.unido) return;
+        if(hz){ if(Math.abs(o.y0-f)<e||Math.abs(o.y1-f)<e) tapa.push([o.x0,o.x1]); }
+        else if(Math.abs(o.x0-f)<e||Math.abs(o.x1-f)<e) tapa.push([o.y0,o.y1]); });
+      let tr=[[p0,p1]];
+      tapa.forEach(([a,b])=>{ tr=tr.flatMap(([c,d])=>{ if(b<=c+e||a>=d-e) return [[c,d]]; const r2=[]; if(a>c+e) r2.push([c,a]); if(b<d-e) r2.push([b,d]); return r2; }); });
+      tr.filter(([c,d])=>d-c>0.3).forEach(([c,d])=>out.push({sid:r.z.id, side,
+        x0:hz?c:f, y0:hz?f:c, x1:hz?d:f, y1:hz?f:d, len:d-c, off:c-p0, full:p1-p0}));
     });
   });
   return out;
@@ -920,6 +937,8 @@ function lateral(P,us,opts){
     G.secs.filter(x=>x.z.unido).forEach(x=>{ const hh=Math.min(x.h,H)*SC;
       if(Math.abs(x.a1)<0.02) s+=line(LX,FY-4,LX,FY-hh+4,'#f8fafc',5);
       if(Math.abs(x.a0-Lc)<0.02) s+=line(LX+LW,FY-4,LX+LW,FY-hh+4,'#f8fafc',5); });
+    const su=G.secs.filter(x=>x.z.unido);
+    su.forEach(a=>su.forEach(b=>{ if(a!==b&&Math.abs(a.a1-b.a0)<0.02){ const hh=Math.min(a.h,b.h)*SC; s+=line(LX+a.a1*SC,FY-4,LX+a.a1*SC,FY-hh+4,'#f8fafc',5); } }));
   }
   // sectores detrás o delante del local (no quedan a un costado en esta vista): contorno punteado
   [...G.otros].sort((p,q)=>q.nz-p.nz).forEach(sx=>{
@@ -1253,5 +1272,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:18};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:19};
 })(window);

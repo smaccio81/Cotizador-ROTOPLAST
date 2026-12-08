@@ -6,7 +6,7 @@
 <title>Esquema de Instalación — Simple Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="esquema-render.js?v=18"></script>
+<script src="esquema-render.js?v=19"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 :root{--v:#2563EB;--n:#0D1B2E;--go:#1A2840;--am:#F5C400;--r:#e74c3c;--br:#ddd;--gc:#F0F4FF;--f:'Montserrat',sans-serif;}
@@ -735,8 +735,8 @@ function paredMasCercana(px,py,soloUnidos){
 // Abertura en la pared más cercana (del local o de cualquier sector), sin salirse de las esquinas
 function ubicarAbertura(el,px,py){
   const c=paredMasCercana(px,py,false);
-  if(c.tipo==='sec'){ const mg=Math.min(0.5,(+el.ancho||1)/2/c.pw.len);
-    el.sid=c.pw.sid; el.wall=c.pw.side; el.t=Math.round(clamp(c.t,mg,1-mg)*1000)/1000; }
+  if(c.tipo==='sec'){ const pw=c.pw, mg=Math.min(0.5,(+el.ancho||1)/2/pw.len), k=clamp(c.t,mg,1-mg);
+    el.sid=pw.sid; el.wall=pw.side; el.t=Math.round((pw.off+k*pw.len)/pw.full*1000)/1000; }
   else { delete el.sid; el.wall=c.wall; el.t=tAbertura(el,c.wall,px,py); }
 }
 // Equipo de pared colgado en una pared de un sector "parte del mismo local": va como suelto, mirando hacia adentro
