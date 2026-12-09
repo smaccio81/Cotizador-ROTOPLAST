@@ -573,14 +573,16 @@ function codigos(P){
 const GLOB_R=12;
 function globito(x,y,code,col){ return circle(x,y,GLOB_R,'#fff',col,1.6)+text(x,y,code,7.5,col,{halo:false}); }
 const CUADRO_W=180;
-const cuadroAncho=P=>conCodigos(P)&&codigosLat(P).rows.length?CUADRO_W+24:0;
+const REF_MAX=44;   // caracteres del nombre antes de cortarlo
+const cuadroW=rows=>clamp(Math.max(0,...rows.map(r=>Math.min(r.name.length,REF_MAX)+(r.n>1?3+String(r.n).length:0)))*5.6+GLOB_R*2+30,CUADRO_W,360);
+const cuadroAncho=P=>{ if(!conCodigos(P)) return 0; const rows=codigosLat(P).rows; return rows.length?cuadroW(rows)+24:0; };
 function cuadroRef(rows,y0){
   if(!rows.length) return '';
-  const x=VW-CUADRO_W-12, rh=26, h=26+rows.length*rh;
-  let s=rect(x,y0,CUADRO_W,h,6,'rgba(255,255,255,.94)','#cbd5e1',1.2)
+  const W=cuadroW(rows), x=VW-W-12, rh=26, h=26+rows.length*rh;
+  let s=rect(x,y0,W,h,6,'rgba(255,255,255,.94)','#cbd5e1',1.2)
     +text(x+10,y0+13,'REFERENCIAS',8,'#64748b',{anchor:'start',halo:false});
   rows.forEach((r,i)=>{
-    const cy=y0+26+i*rh+rh/2-2, col=(PAL[r.cat]||PAL.pw).col, nom=r.name.length>22?r.name.slice(0,21)+'…':r.name;
+    const cy=y0+26+i*rh+rh/2-2, col=(PAL[r.cat]||PAL.pw).col, nom=r.name.length>REF_MAX?r.name.slice(0,REF_MAX-1)+'…':r.name;
     s+=globito(x+10+GLOB_R,cy,r.code,col)+text(x+16+GLOB_R*2,cy,nom+(r.n>1?' × '+r.n:''),9,'#1e293b',{anchor:'start',halo:false});
   });
   return s;
@@ -906,8 +908,16 @@ const recorteKey=(P,view)=>view==='lateral'?'lat_'+vistaKey(P):'plan';
 function recorteDe(P,view){
   const c=(P.recorte||{})[recorteKey(P,view)];
   if(!c||!(+c.w>20)||!(+c.h>20)) return null;
-  const x=clamp(+c.x||0,0,VW-20), y=clamp(+c.y||0,0,VH-20);
-  return {x, y, w:Math.min(+c.w,VW-x), h:Math.min(+c.h,VH-y)};
+  const x=clamp(+c.x||0,-VW/2,VW*1.5-20), y=clamp(+c.y||0,-VH/2,VH*1.5-20);
+  return {x, y, w:Math.min(+c.w,VW*1.5-x), h:Math.min(+c.h,VH*1.5-y)};
+}
+// ¿Qué esquina de abajo del recorte tapa menos el dibujo (local + lo que sale de sus paredes)?
+function ladoEnRecorte(R,C,k,HO,P){
+  const dv=volTotal(P).n?16:0, y0=C.y+(HO-82-dv)/k, y1=C.y+(HO-12)/k;
+  const D={x0:R.x-R.out.left, x1:R.x+R.w+R.out.right, y0:R.y-R.out.top, y1:R.y+R.h+R.out.bottom};
+  const tapa=(a,b)=>Math.max(0,Math.min(b,D.x1)-Math.max(a,D.x0))*Math.max(0,Math.min(y1,D.y1)-Math.max(y0,D.y0));
+  const iz=tapa(C.x+12/k,C.x+(12+BAL_W)/k), de=tapa(C.x+(VW-BAL_W-12)/k,C.x+(VW-12)/k);
+  return iz===de?null:(iz<de?'left':'right');
 }
 function balAlto(P,us,view,opts){
   if(opts.sinBalance||P.sinCaudal||(P.ocultaBal||{})[view==='lateral'?'lateral':'plan']) return 0;
@@ -1191,7 +1201,7 @@ function build(P,opts){
   PAL=P.colores==='tipo'?META:META_ROTO;
   let R=opts.R||layout(P);   // opts.R: escala congelada mientras se arrastra algo
   const us=(P.units||[]).filter(u=>u.placed);
-  let s=defs()+rect(0,0,VW,VH,0,'#fff');
+  let s=defs()+rect(-VW/2,-VH/2,VW*2,VH*2,0,'#fff');   // más grande que la hoja: el recorte puede salir de ella
   if(view==='lateral'){
     const vkL=vistaKey(P), usL=us.filter(u=>!u['lo_'+vkL]);
     let G=opts.G;
@@ -1228,13 +1238,14 @@ function build(P,opts){
     if(opts.cal){ const c=opts.cal, k="#ea580c"; s+=line(c.x1,c.y1,c.x2,c.y2,k,2,"6 4")+circle(c.x1,c.y1,5,"#fff",k,2)+circle(c.x2,c.y2,5,"#fff",k,2); }
   }
   // Cuadro de caudales abajo, del lado donde no pisa equipos de la pared Sur; la escala, del otro.
-  const lado=view==='lateral'?'left':ladoBalance(us,R);
+  const C=opts.sinRecorte?null:recorteDe(P,view), k=C?VW/C.w:1, HO=C?Math.round(C.h*k):VH;
+  let lado=view==='lateral'?'left':ladoBalance(us,R);
+  if(C&&view!=='lateral') lado=ladoEnRecorte(R,C,k,HO,P)||lado;
   if(view!=='lateral'){
     const sx=lado==='left'?R.x+R.w-gridBarPx(R.SC):R.x;
     s+=scaleBar(sx,Math.min(VH-16,R.y+R.h+R.out.bottom+18),R.SC);
   }
-  // recorte (si hay): la imagen sale con ese pedazo, a VW de ancho
-  const C=opts.sinRecorte?null:recorteDe(P,view), k=C?VW/C.w:1, HO=C?Math.round(C.h*k):VH;
+  // recorte (si hay): la imagen sale con ese pedazo, a VW de ancho (C, k y HO se calculan arriba)
   // título, brújula y cuadros: en las esquinas de la imagen (o del recorte). El de caudales se puede sacar (P.sinCaudal)
   const sinBal=!balAlto(P,us,view,opts);
   let ov=(view==="lateral"?"":compass(P))+(sinBal?'':balance(us,lado,P,HO));
@@ -1311,5 +1322,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,recorteKey,recorteDe,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:22};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,recorteKey,recorteDe,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:23};
 })(window);

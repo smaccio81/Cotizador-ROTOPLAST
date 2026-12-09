@@ -6,7 +6,7 @@
 <title>Esquema de Instalación — Simple Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="esquema-render.js?v=22"></script>
+<script src="esquema-render.js?v=23"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 :root{--v:#2563EB;--n:#0D1B2E;--go:#1A2840;--am:#F5C400;--r:#e74c3c;--br:#ddd;--gc:#F0F4FF;--f:'Montserrat',sans-serif;}
@@ -479,7 +479,7 @@ function iniciarRecorte(p){
   const C=ER.recorteDe(P,VIEW), tol=14*VB.w/ER.VW, prev=C?{...C}:null;
   if(C){
     const cs=[['nw',C.x,C.y],['ne',C.x+C.w,C.y],['sw',C.x,C.y+C.h],['se',C.x+C.w,C.y+C.h]];
-    const hit=cs.find(([,x,y])=>Math.abs(p.x-x)<tol&&Math.abs(p.y-y)<tol);
+    const hit=cs.find(([,x,y])=>Math.abs(p.x-x)<tol*1.4&&Math.abs(p.y-y)<tol*1.4);
     if(hit) return {modo:'nuevo', ax:hit[0].includes('w')?C.x+C.w:C.x, ay:hit[0].includes('n')?C.y+C.h:C.y, prev, moved:false};
     if(p.x>C.x&&p.x<C.x+C.w&&p.y>C.y&&p.y<C.y+C.h) return {modo:'mover', sx:p.x, sy:p.y, C0:{...C}, prev};
   }
@@ -488,9 +488,10 @@ function iniciarRecorte(p){
 function moverRecorte(p){
   const D=CROPDRAG, W=ER.VW, H=ER.VH, k=ER.recorteKey(P,VIEW), r=v=>Math.round(v);
   P.recorte=P.recorte||{};
-  if(D.modo==='mover'){ const c=D.C0; P.recorte[k]={x:r(clamp(c.x+p.x-D.sx,0,W-c.w)), y:r(clamp(c.y+p.y-D.sy,0,H-c.h)), w:r(c.w), h:r(c.h)}; }
+  const X0=-W/2, X1=W*1.5, Y0=-H/2, Y1=H*1.5;   // puede salir de la hoja para dar aire
+  if(D.modo==='mover'){ const c=D.C0; P.recorte[k]={x:r(clamp(c.x+p.x-D.sx,X0,X1-c.w)), y:r(clamp(c.y+p.y-D.sy,Y0,Y1-c.h)), w:r(c.w), h:r(c.h)}; }
   else {
-    const x0=clamp(Math.min(D.ax,p.x),0,W), x1=clamp(Math.max(D.ax,p.x),0,W), y0=clamp(Math.min(D.ay,p.y),0,H), y1=clamp(Math.max(D.ay,p.y),0,H);
+    const x0=clamp(Math.min(D.ax,p.x),X0,X1), x1=clamp(Math.max(D.ax,p.x),X0,X1), y0=clamp(Math.min(D.ay,p.y),Y0,Y1), y1=clamp(Math.max(D.ay,p.y),Y0,Y1);
     P.recorte[k]={x:r(x0), y:r(y0), w:r(x1-x0), h:r(y1-y0)}; D.moved=true;
   }
   drawSoon();
@@ -506,6 +507,7 @@ function finRecorte(){
 }
 function toggleRecorte(){
   setTool(TOOL==='recorte'?'select':'recorte');
+  if(TOOL==='recorte'){ VB=vbQueVe(ER.VW*0.18); applyVB(); }
   if(TOOL==='recorte'&&!ER.recorteDe(P,VIEW)) toast('Arrastrá un rectángulo sobre lo que querés que salga en la imagen');
 }
 function sinRecorte(){
@@ -519,7 +521,8 @@ function syncRecorteUI(){
   b.classList.toggle('on',on); b.textContent=on?'✔ Listo':'✂ Recortar';
   document.getElementById('rec_sin').disabled=!C;
   document.getElementById('rec_note').textContent=(VIEW==='lateral'?'Lateral (mirando desde '+nomLado(ladoActual())+')':'Planta')
-    +(C?': sale recortada. Cada vista tiene su recorte.':': sale la hoja entera.');
+    +(C?': sale recortada. Cada vista tiene su recorte.':': sale la hoja entera.')
+    +(TOOL==='recorte'?' Podés agrandar el recuadro afuera de la hoja para dar aire (lo blanco de más sale en blanco).':'');
 }
 function drawSoon(){ if(!_raf) _raf=requestAnimationFrame(()=>{ _raf=0; drawNow(); }); }
 function drawNow(){
@@ -1021,12 +1024,19 @@ const VB0={x:-30,y:-30*ER.VH/ER.VW,w:ER.VW+60,h:(ER.VW+60)*ER.VH/ER.VW};
 let VB={...VB0};
 function applyVB(){ SVG.setAttribute('viewBox',`${VB.x} ${VB.y} ${VB.w} ${VB.h}`); if(TOOL==='movebg') drawSoon(); } // las manijas del plano mantienen su tamaño en pantalla
 function zoomAt(px,py,k){ // k>1 acerca
-  const w=clamp(VB.w/k,ER.VW/8,ER.VW*1.5), f=w/VB.w;
+  const w=clamp(VB.w/k,ER.VW/8,ER.VW*2.5), f=w/VB.w;
   VB={x:px-(px-VB.x)*f, y:py-(py-VB.y)*f, w, h:w*ER.VH/ER.VW};
   applyVB();
 }
 function zoomBtn(k){ zoomAt(VB.x+VB.w/2,VB.y+VB.h/2,k); }
-function fitView(){ VB={...VB0}; applyVB(); }
+// lo que hay que ver: la hoja y el recorte (si sale de ella), con un margen m alrededor
+function vbQueVe(m){
+  const C=ER.recorteDe(P,VIEW)||{x:0,y:0,w:ER.VW,h:ER.VH}, a=ER.VW/ER.VH;
+  const x0=Math.min(0,C.x)-m, y0=Math.min(0,C.y)-m, x1=Math.max(ER.VW,C.x+C.w)+m, y1=Math.max(ER.VH,C.y+C.h)+m;
+  let w=x1-x0, h=y1-y0; if(w/h<a) w=h*a; else h=w/a;
+  return {x:(x0+x1-w)/2, y:(y0+y1-h)/2, w, h};
+}
+function fitView(){ VB=vbQueVe(30); applyVB(); }
 SVG.addEventListener('wheel',e=>{ e.preventDefault(); const p=svgPt(e); zoomAt(p.x,p.y,Math.exp(-e.deltaY*0.0015)); },{passive:false});
 
 const PTRS=new Map();   // dedos / punteros apoyados (para el zoom con dos dedos)
@@ -1151,7 +1161,7 @@ SVG.addEventListener('pointermove',e=>{
   if(PINCH&&PTRS.size>=2){
     const [a,b]=[...PTRS.values()];
     const d=Math.hypot(a.x-b.x,a.y-b.y)||1;
-    const w=clamp(PINCH.w0*PINCH.d0/d,ER.VW/8,ER.VW*1.5);
+    const w=clamp(PINCH.w0*PINCH.d0/d,ER.VW/8,ER.VW*2.5);
     VB.w=w; VB.h=w*ER.VH/ER.VW; applyVB();
     const cur=svgPt({clientX:(a.x+b.x)/2, clientY:(a.y+b.y)/2});
     VB.x+=PINCH.mid.x-cur.x; VB.y+=PINCH.mid.y-cur.y; applyVB();
