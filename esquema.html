@@ -6,7 +6,7 @@
 <title>Esquema de Instalación — Simple Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="esquema-render.js?v=21"></script>
+<script src="esquema-render.js?v=22"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 :root{--v:#2563EB;--n:#0D1B2E;--go:#1A2840;--am:#F5C400;--r:#e74c3c;--br:#ddd;--gc:#F0F4FF;--f:'Montserrat',sans-serif;}
@@ -226,14 +226,18 @@ body{font-family:var(--f);background:var(--gc);color:var(--n);height:100vh;heigh
       <button class="fbtn" id="rot_cod" onclick="setRotulos('codigo')" title="Globito R-01 / E-01 en el dibujo y un cuadro de referencias con los modelos">Código + cuadro</button>
     </div>
     <div class="sb-title" style="margin-top:8px">📊 Cuadro de caudales</div>
-    <label class="chk"><input type="checkbox" id="bal_plan" onchange="setVerBal('plan',this.checked)"> Mostrar en la planta</label>
-    <label class="chk"><input type="checkbox" id="bal_lat" onchange="setVerBal('lateral',this.checked)"> Mostrar en la lateral</label>
+    <label class="chk"><input type="checkbox" id="bal_on" onchange="setVerBal(this.checked)"> Mostrarlo en la imagen de este esquema</label>
     <div class="sb-title" style="margin-top:8px">🖼️ Imagen para el presupuesto</div>
     <div class="facing-row">
       <button class="fbtn" id="img_plan" onclick="setImagen('plan')">Planta</button>
       <button class="fbtn" id="img_lat" onclick="setImagen('lateral')">Lateral</button>
       <button class="fbtn" id="img_ambas" onclick="setImagen('ambas')">Las dos</button>
     </div>
+    <div class="facing-row">
+      <button class="fbtn" id="rec_btn" onclick="toggleRecorte()" title="Marcá con un rectángulo la parte del dibujo que va en la imagen">✂ Recortar</button>
+      <button class="fbtn" id="rec_sin" onclick="sinRecorte()">Sin recorte</button>
+    </div>
+    <div class="norte-note" id="rec_note" style="text-align:left"></div>
     <div class="norte-note" style="text-align:left;">Las flechas van a escala con el alcance de la ficha. Los avisos ⚠ de cobertura son solo para vos: no salen en la imagen.</div>
   </div>
 
@@ -462,10 +466,60 @@ let _raf=0;
 function draw(){ cancelAnimationFrame(_raf); _raf=0; drawNow(); }
 // Borde de la imagen del presupuesto / PDF: afuera queda gris (solo en el editor, no sale en la imagen)
 function marcoImagen(hs){
-  const W=ER.VW, H=ER.VH, M=99999;
-  return `<g pointer-events="none"><path d="M${-M},${-M}H${M}V${M}H${-M}Z M0,0V${H}H${W}V0Z" fill="#94a3b8" fill-opacity=".35" fill-rule="evenodd"/>`
-    +`<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="#0284c7" stroke-width="${(hs*0.15).toFixed(2)}" stroke-dasharray="${hs*0.8} ${hs*0.5}"/>`
-    +`<text x="2" y="${-hs*0.45}" font-size="${(hs*1.05).toFixed(1)}" font-weight="700" fill="#0369a1" font-family="Montserrat,sans-serif">${VIEW==='lateral'?'Imagen de la lateral':'Imagen de la planta'} para el presupuesto y el PDF (lo gris no sale)</text></g>`;
+  const rc=ER.recorteDe(P,VIEW), C=rc||{x:0,y:0,w:ER.VW,h:ER.VH}, M=99999, ed=TOOL==='recorte', q=hs*0.6;
+  const esq=ed?[[C.x,C.y],[C.x+C.w,C.y],[C.x,C.y+C.h],[C.x+C.w,C.y+C.h]].map(([x,y])=>`<rect x="${x-q}" y="${y-q}" width="${2*q}" height="${2*q}" fill="#fff" stroke="#0284c7" stroke-width="${(hs*0.2).toFixed(2)}"/>`).join(''):'';
+  return `<g pointer-events="none"><path d="M${-M},${-M}H${M}V${M}H${-M}Z M${C.x},${C.y}V${C.y+C.h}H${C.x+C.w}V${C.y}Z" fill="#94a3b8" fill-opacity="${ed?'.55':'.35'}" fill-rule="evenodd"/>`
+    +`<rect x="${C.x}" y="${C.y}" width="${C.w}" height="${C.h}" fill="none" stroke="#0284c7" stroke-width="${(hs*(ed?0.3:0.15)).toFixed(2)}" stroke-dasharray="${hs*0.8} ${hs*0.5}"/>${esq}`
+    +`<text x="${C.x+2}" y="${C.y-hs*0.45}" font-size="${(hs*1.05).toFixed(1)}" font-weight="700" fill="#0369a1" font-family="Montserrat,sans-serif">${rc?'Recorte de la ':'Imagen de la '}${VIEW==='lateral'?'lateral':'planta'} para el presupuesto y el PDF (lo gris no sale)</text></g>`;
+}
+// ── Recortar la imagen: arrastrar un rectángulo; adentro lo mueve, una esquina lo cambia ──
+let CROPDRAG=null;
+function iniciarRecorte(p){
+  saveHistory();
+  const C=ER.recorteDe(P,VIEW), tol=14*VB.w/ER.VW, prev=C?{...C}:null;
+  if(C){
+    const cs=[['nw',C.x,C.y],['ne',C.x+C.w,C.y],['sw',C.x,C.y+C.h],['se',C.x+C.w,C.y+C.h]];
+    const hit=cs.find(([,x,y])=>Math.abs(p.x-x)<tol&&Math.abs(p.y-y)<tol);
+    if(hit) return {modo:'nuevo', ax:hit[0].includes('w')?C.x+C.w:C.x, ay:hit[0].includes('n')?C.y+C.h:C.y, prev, moved:false};
+    if(p.x>C.x&&p.x<C.x+C.w&&p.y>C.y&&p.y<C.y+C.h) return {modo:'mover', sx:p.x, sy:p.y, C0:{...C}, prev};
+  }
+  return {modo:'nuevo', ax:p.x, ay:p.y, prev, moved:false};
+}
+function moverRecorte(p){
+  const D=CROPDRAG, W=ER.VW, H=ER.VH, k=ER.recorteKey(P,VIEW), r=v=>Math.round(v);
+  P.recorte=P.recorte||{};
+  if(D.modo==='mover'){ const c=D.C0; P.recorte[k]={x:r(clamp(c.x+p.x-D.sx,0,W-c.w)), y:r(clamp(c.y+p.y-D.sy,0,H-c.h)), w:r(c.w), h:r(c.h)}; }
+  else {
+    const x0=clamp(Math.min(D.ax,p.x),0,W), x1=clamp(Math.max(D.ax,p.x),0,W), y0=clamp(Math.min(D.ay,p.y),0,H), y1=clamp(Math.max(D.ay,p.y),0,H);
+    P.recorte[k]={x:r(x0), y:r(y0), w:r(x1-x0), h:r(y1-y0)}; D.moved=true;
+  }
+  drawSoon();
+}
+function finRecorte(){
+  const D=CROPDRAG, k=ER.recorteKey(P,VIEW), c=P.recorte&&P.recorte[k]; CROPDRAG=null;
+  if(c&&(c.w<120||c.h<80)){
+    if(D.prev) P.recorte[k]=D.prev; else delete P.recorte[k];
+    if(D.moved) toast('Muy chico: arrastrá un rectángulo más grande');
+  }
+  if(P.recorte&&!Object.keys(P.recorte).length) delete P.recorte;
+  syncRecorteUI(); draw();
+}
+function toggleRecorte(){
+  setTool(TOOL==='recorte'?'select':'recorte');
+  if(TOOL==='recorte'&&!ER.recorteDe(P,VIEW)) toast('Arrastrá un rectángulo sobre lo que querés que salga en la imagen');
+}
+function sinRecorte(){
+  const k=ER.recorteKey(P,VIEW); if(!(P.recorte&&P.recorte[k])) return;
+  saveHistory(); delete P.recorte[k]; if(!Object.keys(P.recorte).length) delete P.recorte;
+  if(TOOL==='recorte') setTool('select'); else { syncRecorteUI(); draw(); }
+}
+function syncRecorteUI(){
+  const b=document.getElementById('rec_btn'); if(!b) return;
+  const on=TOOL==='recorte', C=ER.recorteDe(P,VIEW);
+  b.classList.toggle('on',on); b.textContent=on?'✔ Listo':'✂ Recortar';
+  document.getElementById('rec_sin').disabled=!C;
+  document.getElementById('rec_note').textContent=(VIEW==='lateral'?'Lateral (mirando desde '+nomLado(ladoActual())+')':'Planta')
+    +(C?': sale recortada. Cada vista tiene su recorte.':': sale la hoja entera.');
 }
 function drawSoon(){ if(!_raf) _raf=requestAnimationFrame(()=>{ _raf=0; drawNow(); }); }
 function drawNow(){
@@ -482,6 +536,7 @@ function drawNow(){
   SVG.classList.toggle('lat',VIEW==='lateral');
   SVG.classList.toggle('t-arrow',TOOL==='arrow');
   SVG.classList.toggle('t-text',TOOL==='text');
+  SVG.style.cursor=TOOL==='recorte'?'crosshair':'';
   SVG.classList.toggle('placing',!!PLACE_ID);
   SVG.classList.toggle('t-calib',TOOL==='calib');
   SVG.classList.toggle('t-movebg',TOOL==='movebg');
@@ -991,6 +1046,7 @@ SVG.addEventListener('pointerdown',e=>{
   if(PTRS.size>2) return;
   const p=svgPt(e);
   const panStart=()=>{ PAN={cx:e.clientX,cy:e.clientY,x0:VB.x,y0:VB.y,s:SVG.getScreenCTM().a,moved:false}; };
+  if(TOOL==='recorte'){ CROPDRAG=iniciarRecorte(p); return; }
   if(enLat()&&TOOL==='select'&&!e.target.closest('[data-vh]')){
     // corte: el equipo se corre a lo largo del corte (sin tocar la planta) y/o se sube o baja (altura de montaje)
     const g=e.target.closest('[data-uid]');
@@ -1107,6 +1163,7 @@ SVG.addEventListener('pointermove',e=>{
     PAN.moved=true; VB.x=PAN.x0-dx/PAN.s; VB.y=PAN.y0-dy/PAN.s; applyVB();
     return;
   }
+  if(CROPDRAG){ moverRecorte(svgPt(e)); return; }
   if(TOOL==='calib'&&CAL){ const p=svgPt(e); CAL.x2=p.x; CAL.y2=p.y; drawSoon(); return; }
   if(TOOL==='ducto'&&R){
     const p=svgPt(e);
@@ -1197,6 +1254,7 @@ SVG.addEventListener('pointermove',e=>{
   drawSoon();
 });
 function endPointer(e){
+  if(CROPDRAG){ PTRS.delete(e.pointerId); finRecorte(); return; }
   if(BGDRAG){ PTRS.delete(e.pointerId); const m=BGDRAG.moved; BGDRAG=null; if(m){ updateBgUI(); draw(); } return; }
   PTRS.delete(e.pointerId);
   if(PINCH){ if(PTRS.size<2) PINCH=null; return; }
@@ -1232,7 +1290,7 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){ e.preventDefault(); doUndo(); return; }
   if(e.key.toLowerCase()==='r'&&!e.ctrlKey&&!e.metaKey){ const u=P.units.find(x=>x.uid===SELECTED&&(x.wall==='free'||(x.cat==='po'&&x.placed))); if(u){ e.preventDefault(); const st=u.cat==='po'?15:45; girar(u.uid,e.shiftKey?-st:st); return; } }
   if(e.key==='Delete'||e.key==='Backspace'){ e.preventDefault(); deleteSelected(); }
-  if(e.key==='Escape'){ PLACE_ID=null; ADRAW=null; if(TOOL==='calib'||TOOL==='movebg') setTool('select'); updateHint(); renderSidebar(); draw(); }
+  if(e.key==='Escape'){ PLACE_ID=null; ADRAW=null; if(TOOL==='calib'||TOOL==='movebg'||TOOL==='recorte') setTool('select'); updateHint(); renderSidebar(); draw(); }
 });
 
 // ══ HERRAMIENTAS ══════════════════════════════════════════════════════════════
@@ -1312,7 +1370,7 @@ function syncCorteUI(){
   renderOtra();
 }
 function setView(v){
-  if(TOOL==='calib'||TOOL==='movebg'){ TOOL='select'; CAL=null; BGDRAG=null; document.getElementById('tool_select').classList.add('active'); }
+  if(TOOL==='calib'||TOOL==='movebg'||TOOL==='recorte'){ TOOL='select'; CAL=null; BGDRAG=null; document.getElementById('tool_select').classList.add('active'); }
   VIEW=v; P.vista=v; SELECTED=null;
   syncCorteUI(); updateBgUI(); renderSidebar();
   document.getElementById('tab_plan').classList.toggle('active',v==='plan');
@@ -1320,9 +1378,10 @@ function setView(v){
   updateHint(); draw();
 }
 function updateHint(){
-  let h;
+  syncRecorteUI(); let h;
   if(PLACE_ID) h='Tocá el plano donde va el equipo · Esc para cancelar';
   else if(TOOL==='calib') h=CAL?'Tocá el otro extremo de la medida · Esc para cancelar':'Calibrar: tocá un extremo de una medida conocida del plano (un portón, una pared acotada) · acercá el zoom para más precisión';
+  else if(TOOL==='recorte') h='Recortar: arrastrá un rectángulo con lo que va en la imagen · adentro lo movés, de una esquina lo cambiás · Esc o "✔ Listo" para terminar';
   else if(TOOL==='movebg') h='Arrastrá el plano para moverlo · arrastrá una esquina naranja para agrandarlo o achicarlo · tocá "✋ Mover / tamaño" otra vez (o Esc) para terminar';
   else if(TOOL==='ducto') h=!DDRAW
       ? 'Ducto: tocá donde empieza (se imanta a equipos y a otros ductos, en verde) · después tocá cada quiebre'
@@ -1387,7 +1446,7 @@ const CON_FLUJO=['pw','po','si_siroco','si_central','tc'];
 const f1=v=>String(Math.round(v*10)/10).replace('.',',');
 const f2=v=>String(Math.round(v*100)/100).replace('.',',');   // medidas con 2 decimales
 const alcDe=u=>(+u.alcM>0?+u.alcM:(+u.fa>0?+u.fa:0));
-function setVerBal(vista,on){ saveHistory(); P.ocultaBal=Object.assign({},P.ocultaBal); if(on) delete P.ocultaBal[vista]; else P.ocultaBal[vista]=true; if(!Object.keys(P.ocultaBal).length) delete P.ocultaBal; syncFlujoUI(); draw(); }
+function setVerBal(on){ saveHistory(); if(on) delete P.sinCaudal; else P.sinCaudal=true; delete P.ocultaBal; syncFlujoUI(); draw(); }
 function setRotulos(v){ saveHistory(); P.rotulos=v==='codigo'?'codigo':'nombre'; syncFlujoUI(); draw(); }
 function setFlujo(est){ saveHistory(); P.flujo=est; syncFlujoUI(); draw(); }
 function setVerAlc(on){ saveHistory(); P.verAlcance=!!on; draw(); }
@@ -1420,8 +1479,7 @@ function syncFlujoUI(){
   document.getElementById('chk_alc').checked=P.verAlcance!==false;
   document.getElementById('rot_nom').classList.toggle('on',P.rotulos!=='codigo');
   document.getElementById('rot_cod').classList.toggle('on',P.rotulos==='codigo');
-  document.getElementById('bal_plan').checked=!(P.ocultaBal||{}).plan;
-  document.getElementById('bal_lat').checked=!(P.ocultaBal||{}).lateral;
+  document.getElementById('bal_on').checked=!P.sinCaudal&&!(P.ocultaBal||{})[VIEW==='lateral'?'lateral':'plan'];
 }
 // ── Altura de montaje (m del piso a la base del equipo) ──
 const conAltura=u=>(u.cat==='pw'||u.cat==='ext_exa')&&u.wall!=='ceiling';

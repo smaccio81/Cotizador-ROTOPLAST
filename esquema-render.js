@@ -594,13 +594,14 @@ function ladoBalance(us,R){
   }).length;
   return choques(VW-BAL_W-12,VW-12)<choques(12,BAL_W+12)?'right':'left';
 }
-function balance(us,lado,P){
+function balance(us,lado,P,H){
+  H=H||VH;
   let inj=0,ext=0;
   us.forEach(u=>{ if(isInFlow(u)) inj+=(+u.q||0); else ext+=(+u.q||0); });
   if(!inj&&!ext) return '';
   // con sectores anexos, arriba va el volumen total (local + anexos), el mismo que usa el cotizador
   const vt=P?volTotal(P):{n:0}, dv=vt.n?16:0;
-  const bx=lado==='right'?VW-BAL_W-12:12, by=VH-82-dv, f=v=>v.toLocaleString('es-AR'), bal=inj-ext;
+  const bx=lado==='right'?VW-BAL_W-12:12, by=H-82-dv, f=v=>v.toLocaleString('es-AR'), bal=inj-ext;
   const t=(y,s,c)=>text(bx+12,by+y+dv,s,10,c,{anchor:'start',halo:false});
   return rect(bx,by,BAL_W,70+dv,7,'rgba(13,27,46,.9)')
     +(vt.n?text(bx+12,by+16,`Volumen: ${f(Math.round(vt.vol))} m³ (local + ${vt.n} anexo${vt.n>1?'s':''})`,10,'#e2e8f0',{anchor:'start',halo:false}):'')
@@ -898,8 +899,18 @@ function latLayout(P,us,extraMb){
 }
 /* Cuadro de caudales en la lateral: va abajo a la izquierda. Si el dibujo (con sus cotas) llega ahí,
    devuelve cuántos px hay que subirlo. */
+/* Recorte de la imagen del presupuesto: P.recorte[clave] = {x,y,w,h} en px del lienzo (VW×VH).
+   Clave: 'plan' o 'lat_'+vista (cada lado de la lateral tiene el suyo). La imagen sale con ese recorte,
+   llevada a VW de ancho; el título, la brújula y los cuadros van en las esquinas del recorte. */
+const recorteKey=(P,view)=>view==='lateral'?'lat_'+vistaKey(P):'plan';
+function recorteDe(P,view){
+  const c=(P.recorte||{})[recorteKey(P,view)];
+  if(!c||!(+c.w>20)||!(+c.h>20)) return null;
+  const x=clamp(+c.x||0,0,VW-20), y=clamp(+c.y||0,0,VH-20);
+  return {x, y, w:Math.min(+c.w,VW-x), h:Math.min(+c.h,VH-y)};
+}
 function balAlto(P,us,view,opts){
-  if(opts.sinBalance||(P.ocultaBal||{})[view==='lateral'?'lateral':'plan']) return 0;
+  if(opts.sinBalance||P.sinCaudal||(P.ocultaBal||{})[view==='lateral'?'lateral':'plan']) return 0;
   if(!us.some(u=>+u.q)) return 0;
   return 70+(volTotal(P).n?16:0);
 }
@@ -1222,13 +1233,18 @@ function build(P,opts){
     const sx=lado==='left'?R.x+R.w-gridBarPx(R.SC):R.x;
     s+=scaleBar(sx,Math.min(VH-16,R.y+R.h+R.out.bottom+18),R.SC);
   }
-  // el cuadro de caudales se puede ocultar por vista (P.ocultaBal = {plan, lateral})
+  // recorte (si hay): la imagen sale con ese pedazo, a VW de ancho
+  const C=opts.sinRecorte?null:recorteDe(P,view), k=C?VW/C.w:1, HO=C?Math.round(C.h*k):VH;
+  // título, brújula y cuadros: en las esquinas de la imagen (o del recorte). El de caudales se puede sacar (P.sinCaudal)
   const sinBal=!balAlto(P,us,view,opts);
-  s+=(view==="lateral"?"":compass(P))+(sinBal?'':balance(us,lado,P));
-  if(!opts.sinBalance&&conCodigos(P)) s+=cuadroRef((view==='lateral'?codigosLat(P):codigos(P)).rows,view!=='lateral'&&!P.sinNorte?80:36);
-  if(P.amb) s+=text(16,22,P.amb+(view==='lateral'?' — vista lateral':' — planta'),12,'#0D1B2E',{anchor:'start',halo:false});
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${VH}" width="${VW}" height="${VH}">${s}</svg>`;
-  return {inner:s, svg, R, RL:view==='lateral'?LAT:null, W:VW, H:VH};
+  let ov=(view==="lateral"?"":compass(P))+(sinBal?'':balance(us,lado,P,HO));
+  if(!opts.sinBalance&&conCodigos(P)) ov+=cuadroRef((view==='lateral'?codigosLat(P):codigos(P)).rows,view!=='lateral'&&!P.sinNorte?80:36);
+  if(P.amb) ov+=text(16,22,P.amb+(view==='lateral'?' — vista lateral':' — planta'),12,'#0D1B2E',{anchor:'start',halo:false});
+  // out: lo que va en la imagen (VW × HO) · inner: lo que se ve en el editor (lienzo entero, con los cuadros sobre el recorte)
+  const out=C?`<svg x="0" y="0" width="${VW}" height="${HO}" viewBox="${n1(C.x)} ${n1(C.y)} ${n1(C.w)} ${n1(C.h)}" preserveAspectRatio="none">${s}</svg>`+ov:s+ov;
+  const inner=C?s+`<g transform="translate(${n1(C.x)} ${n1(C.y)}) scale(${(1/k).toFixed(5)})">${ov}</g>`:s+ov;
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${HO}" width="${VW}" height="${HO}">${out}</svg>`;
+  return {inner, out, svg, R, RL:view==='lateral'?LAT:null, W:VW, H:HO, C};
 }
 // Editando el plano de fondo: contorno y manijas en las esquinas (solo en el editor, no en la imagen)
 function bgManijas(bg,R,hs){
@@ -1272,8 +1288,8 @@ function imagenModo(P){ return P.imagen||(P.vista==='lateral'?'lateral':'plan');
 function imagenSVG(P){
   const modo=imagenModo(P);
   if(modo!=='ambas') return build(P,{view:modo}).svg;
-  const a=build(P,{view:'plan'}).inner, b=build(P,{view:'lateral',sinBalance:true}).inner;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${VH*2}" width="${VW}" height="${VH*2}">${a}<g transform="translate(0,${VH})">${b}</g>${line(40,VH,VW-40,VH,'#cbd5e1',1,'6 5')}</svg>`;
+  const a=build(P,{view:'plan'}), b=build(P,{view:'lateral',sinBalance:true}), H=a.H+b.H;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VW} ${H}" width="${VW}" height="${H}">${a.out}<g transform="translate(0,${a.H})">${b.out}</g>${line(40,a.H,VW-40,a.H,'#cbd5e1',1,'6 5')}</svg>`;
 }
 async function toPNG(svg,scale){
   scale=scale||2;
@@ -1295,5 +1311,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:21};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,recorteKey,recorteDe,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:22};
 })(window);
