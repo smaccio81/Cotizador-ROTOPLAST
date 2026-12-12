@@ -1568,6 +1568,10 @@ button.ini-card:hover{border-color:var(--v);box-shadow:0 2px 8px rgba(81,136,184
           <tbody id="al_items"></tbody>
         </table></div>
         <button class="btn btn-o" style="margin-top:8px;font-size:10px;padding:6px 12px;" onclick="alqAddItem()">+ Agregar equipo</button>
+        <div class="comrow" style="background:#f0f4ff;border-color:#bfdbfe;margin-top:10px;">
+          <label><input type="checkbox" id="al_chk_iva" onchange="S.alq.iva=this.checked;alqRenderPres();">Sumar IVA 21% al total</label>
+          <span class="th" style="font-size:10px;color:#888;margin-left:8px;">Los precios por equipo son netos. Sin tildar, el presupuesto aclara "no incluye IVA".</span>
+        </div>
         <div id="al_total"></div>
       </div>
     </div>
@@ -2246,6 +2250,7 @@ const S={vol:0,aT:0,aC:0,pE:60,ren:0,sectores:[],qi:{},qe:{},qa:{},com:false,pCo
 function setMode(m){
   S.modo=m;
   const din=document.getElementById('dIN');if(din)din.style.display='none'; // sale de la portada
+  const dft=document.getElementById('dFT');if(dft)dft.style.display='none'; // sale de Fichas técnicas
   document.getElementById('dP').style.display=m==='p'?'block':'none';
   document.getElementById('dPT').style.display=m==='pt'?'block':'none';
   document.getElementById('dAL').style.display=m==='al'?'block':'none';
@@ -5062,8 +5067,10 @@ async function importFromCRMText(txt){
 }
 
 </script>
-<script src="alquiler.js?v=1"></script>
-<script src="inicio.js?v=1"></script>
+<script src="alquiler.js?v=2"></script>
+<script src="inicio.js?v=2"></script>
+<script src="fichas-datos.js?v=1"></script>
+<script src="fichas.js?v=1"></script>
 
 <!-- TOAST NOTIFICATION -->
 <div id="toast_notif"></div>

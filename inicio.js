@@ -26,7 +26,7 @@ let _iniPresup=[];      // todos los presupuestos (para la lista y el buscador)
 function iniGuardado(){ _iniUsado=true; _iniCambios=false; }
 
 function goInicio(){
-  ['dP','dPT','dAL'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; });
+  ['dP','dPT','dAL','dFT'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; });
   document.getElementById('dIN').style.display='block';
   _setSidebarActive('sbi_inicio');
   toggleMobileSb(false);

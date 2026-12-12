@@ -216,6 +216,13 @@ function _alqItemsCalc(){
     const pf=alqPrecioFinal(f,it.dias,it.adj),sub=pf*it.dias*it.qty;
     return {it,f,e,pf,sub,desc:alqDescTot(it.dias,it.adj)};}).filter(Boolean);
 }
+// IVA del alquiler: es un servicio → 21%. Los precios por equipo son siempre netos;
+// si S.alq.iva está tildado se suma al final como línea aparte.
+const ALQ_IVA=21;
+function _alqTotales(rows){
+  const neto=rows.reduce((s,r)=>s+r.sub,0),iva=S.alq.iva?neto*ALQ_IVA/100:0;
+  return {neto,iva,final:neto+iva};
+}
 function alqRenderPres(editIdx,editK){
   const tb=document.getElementById('al_items');if(!tb)return;
   const rows=_alqItemsCalc();
@@ -234,16 +241,18 @@ function alqRenderPres(editIdx,editK){
         <td class="sub" data-l="Subtotal" style="text-align:right;font-weight:700;white-space:nowrap;">${r?_ars(r.sub):'—'}</td>
         <td><button class="al-del" onclick="alqItemDel(${i})">✕</button></td></tr>`;}).join('');
   }
-  const tot=rows.reduce((s,r)=>s+r.sub,0);
+  const chk=document.getElementById('al_chk_iva');if(chk)chk.checked=!!S.alq.iva;
+  const T=_alqTotales(rows),tot=T.neto;
   const ce=alqCostoEvento(rows.map(r=>({f:r.f,dias:r.it.dias,qty:r.it.qty}))),gan=tot-ce.total;
-  document.getElementById('al_total').innerHTML=rows.length?`<div class="al-tot"><div><div class="tl">Total del alquiler</div><div class="tv">${_ars(tot)}</div></div>
+  document.getElementById('al_total').innerHTML=rows.length?`<div class="al-tot"><div><div class="tl">Total del alquiler${S.alq.iva?' (con IVA)':' (neto, sin IVA)'}</div><div class="tv">${_ars(T.final)}</div>
+    ${S.alq.iva?`<div style="font-size:11px;color:#555;">Neto ${_ars(T.neto)} + IVA ${ALQ_IVA}% ${_ars(T.iva)}</div>`:''}</div>
     <div class="tg"><span class="ibadge" style="margin:0;">Interno</span><br>Costo real: ${_ars(ce.total)} <span style="color:#999;">(días ${_ars(ce.dias)} + evento ${_ars(ce.evento)}, ${ce.viajes} viaje${ce.viajes>1?'s':''})</span><br>Ganancia estimada: <b>${_ars(gan)}</b> · ${tot>0?Math.round(gan/tot*100):0}% sobre venta</div></div>`:'';
 }
 function _alqFechaTxt(){const v=_alqVal('al_fecha');return v?new Date(v+'T00:00:00').toLocaleDateString('es-AR',{day:'2-digit',month:'long',year:'numeric'}):'';}
 function genPptoAl(){
   const rows=_alqItemsCalc();
   if(!rows.length){alert('Agregá al menos un equipo');return;}
-  const tot=rows.reduce((s,r)=>s+r.sub,0);
+  const T=_alqTotales(rows);
   const cli=_alqVal('al_cliente')||'Cliente',nro=_alqVal('al_nro'),obs=_alqVal('al_obs');
   const hoy=new Date().toLocaleDateString('es-AR',{day:'2-digit',month:'long',year:'numeric'});
   const tit={evap:'Alquiler de Climatizadores Evaporativos',vent:'Alquiler de Ventiladores Industriales',mix:'Alquiler de Equipos de Climatización'}[ptTipo(rows.map(r=>r.e))];
@@ -277,8 +286,14 @@ function genPptoAl(){
   h+=`<div class="pp-sec">Detalle del Presupuesto</div>
     <table class="pp-tabla"><thead><tr><th>Equipo</th><th style="text-align:center;">Cant.</th><th style="text-align:center;">Días</th><th style="text-align:right;">Precio/día</th><th style="text-align:right;">Subtotal</th></tr></thead><tbody>`;
   rows.forEach(r=>{h+=`<tr><td>${r.e.n}${r.desc>0?` <span style="color:#16a34a;font-size:10px;font-weight:700;">(-${r.desc}%)</span>`:''}</td><td style="text-align:center;">${r.it.qty}</td><td style="text-align:center;">${r.it.dias}</td><td style="text-align:right;">${_ars(r.pf)}</td><td style="text-align:right;">${_ars(r.sub)}</td></tr>`;});
-  h+=`<tr class="tot"><td colspan="4">TOTAL</td><td style="text-align:right;">${_ars(tot)}</td></tr></tbody></table>`;
-  h+=`<p class="pp-nota">Valores en pesos argentinos. Precio por equipo y por día de evento.</p>`;
+  if(S.alq.iva){
+    h+=`<tr><td colspan="4" style="text-align:right;font-weight:700;">Subtotal neto</td><td style="text-align:right;font-weight:700;">${_ars(T.neto)}</td></tr>`;
+    h+=`<tr class="pp-iva-row"><td colspan="4" style="text-align:right;">IVA ${ALQ_IVA}%</td><td style="text-align:right;">${_ars(T.iva)}</td></tr>`;
+  }
+  h+=`<tr class="tot"><td colspan="4">TOTAL${S.alq.iva?' + IVA':''}</td><td style="text-align:right;">${_ars(T.final)}</td></tr></tbody></table>`;
+  h+=`<p class="pp-nota">${S.alq.iva
+    ?`Valores en pesos argentinos. El total incluye IVA ${ALQ_IVA}%. Precio por equipo y por día de evento, neto (sin IVA).`
+    :`Valores en pesos argentinos, netos: no incluyen IVA (${ALQ_IVA}%). Precio por equipo y por día de evento.`}</p>`;
   if(obs)h+=`<div class="pp-conc">${_esc(obs)}</div>`;
   h+=`<div class="pp-conds">
     <div class="pp-cond"><h4>El servicio incluye</h4><ul><li>Traslado de los equipos</li><li>Instalación y puesta en marcha</li><li>Retiro al finalizar el evento</li></ul></div>
@@ -300,12 +315,14 @@ function printAl(){
   openPrintWindow(c);
 }
 function alqTextoWapp(){
-  const rows=_alqItemsCalc(),tot=rows.reduce((s,r)=>s+r.sub,0);
+  const rows=_alqItemsCalc(),T=_alqTotales(rows);
   const f=[['👤 *Cliente:*',_alqVal('al_cliente')],['🎉 *Evento:*',_alqVal('al_evento')],['📍 *Lugar:*',_alqVal('al_lugar')],['📅 *Fecha:*',_alqFechaTxt()],['🕐 *Horario:*',_alqVal('al_horario')],['📝 *Nota:*',_alqVal('al_obs')]].filter(x=>x[1]);
   let t=`🌬️ *PRESUPUESTO SIMPLE CLIMA*${_alqVal('al_nro')?' N° '+_alqVal('al_nro'):''}\n_Alquiler de climatización para eventos — Rotoplast_\n━━━━━━━━━━━━━━━━━━━━\n\n`;
   t+=f.map(x=>x.join(' ')).join('\n')+`\n\n━━━━━━━━━━━━━━━━━━━━\n*🔧 EQUIPOS*\n\n`;
   rows.forEach((r,i)=>{t+=`*${i+1}. ${r.e.n}*\n   💨 ${fn(r.e.q)} m³/h\n   📦 ${r.it.qty} equipo${r.it.qty>1?'s':''}  📆 ${r.it.dias} día${r.it.dias>1?'s':''}\n   💲 Precio/día: ${_ars(r.pf)}${r.desc>0?` _(desc. -${r.desc}%)_`:''}\n   💰 Subtotal: *${_ars(r.sub)}*\n\n`;});
-  t+=`━━━━━━━━━━━━━━━━━━━━\n💵 *TOTAL: ${_ars(tot)}*\n━━━━━━━━━━━━━━━━━━━━\n\n✅ *Incluye:* traslado, instalación y retiro\n💳 *Pago:* 100% al confirmar · _Validez: 10 días hábiles_\n\n_Ante cualquier consulta, estamos a disposición_ 🙌`;
+  t+=`━━━━━━━━━━━━━━━━━━━━\n`+(S.alq.iva
+    ?`Subtotal neto: ${_ars(T.neto)}\nIVA ${ALQ_IVA}%: ${_ars(T.iva)}\n💵 *TOTAL (IVA incluido): ${_ars(T.final)}*\n`
+    :`💵 *TOTAL: ${_ars(T.neto)} + IVA*\n_Precios netos, no incluyen IVA ${ALQ_IVA}%_\n`)+`━━━━━━━━━━━━━━━━━━━━\n\n✅ *Incluye:* traslado, instalación y retiro\n💳 *Pago:* 100% al confirmar · _Validez: 10 días hábiles_\n\n_Ante cualquier consulta, estamos a disposición_ 🙌`;
   return t;
 }
 function alqWhatsApp(){window.open('https://wa.me/?text='+encodeURIComponent(alqTextoWapp()),'_blank');}
