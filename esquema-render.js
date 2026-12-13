@@ -721,6 +721,49 @@ function manijasPts(el,R,hs){
   return el.pts.map((p,i)=>`<rect data-vh="${i}" data-eid="${esc(el.id)}" x="${n1(R.x+p.x*R.SC-hs/2)}" y="${n1(R.y+p.y*R.SC-hs/2)}" width="${n1(hs)}" height="${n1(hs)}" fill="#fff" stroke="#ca8a04" stroke-width="2" style="cursor:move"><title>Arrastrá el punto · doble clic lo borra</title></rect>`).join('');
 }
 
+/* ── Piezas sobre la planta: imágenes sueltas (subidas) y canchas de pádel dibujadas ──
+   P.piezas=[{id, kind:'img'|'padel', x,y (m, centro, desde la esquina sup. izq. del local), rot (0|90|180|270),
+              nom, len (m: ancho de la imagen sin girar), key,url,pw,ph (la imagen), op}]
+   Las copias de una imagen comparten key y url: se guarda (y se dibuja) una sola vez. */
+const PADEL={w:10,h:20};
+function piezaDims(z){ if(z.kind==='padel') return {...PADEL}; const L=Math.max(0.2,+z.len||5); return {w:L, h:L*((+z.ph||1)/(+z.pw||1))}; }
+function piezaBox(z){
+  const d=piezaDims(z), r=(((+z.rot||0)%180)+180)%180===90, w=r?d.h:d.w, h=r?d.w:d.h, x=+z.x||0, y=+z.y||0;
+  return {x0:x-w/2, y0:y-h/2, x1:x+w/2, y1:y+h/2, w, h};
+}
+const pzId=k=>'pz_'+String(k).replace(/[^\w-]/g,'');
+// cancha de 10 × 20 m: césped azul, líneas de saque a 6,95 m de la red, línea central y la red
+function padelSVG(W,H,SC){
+  const sv=6.95*SC, lw=Math.max(1,0.06*SC);
+  return rect(-W/2,-H/2,W,H,0,'#93c5fd','#1e3a8a',2)
+    +line(-W/2,-sv,W/2,-sv,'#fff',lw)+line(-W/2,sv,W/2,sv,'#fff',lw)+line(0,-sv,0,sv,'#fff',lw)
+    +line(-W/2-3,0,W/2+3,0,'#1e293b',Math.max(2,0.09*SC));
+}
+function piezasPlan(P,R,sel){
+  const ps=P.piezas||[]; if(!ps.length) return '';
+  const SC=R.SC, ya=new Set(); let defs='', s='', lbl='';
+  ps.forEach(z=>{
+    const d=piezaDims(z), W=d.w*SC, H=d.h*SC, cx=R.x+(+z.x||0)*SC, cy=R.y+(+z.y||0)*SC, on=z.id===sel, rot=+z.rot||0;
+    let g;
+    if(z.kind==='padel') g=padelSVG(W,H,SC);
+    else if(z.url){
+      const id=pzId(z.key||z.id);
+      if(!ya.has(id)){ ya.add(id); defs+=`<image id="${id}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" href="${z.url}"/>`; }
+      g=`<use href="#${id}" transform="translate(${n1(-W/2)} ${n1(-H/2)}) scale(${W.toFixed(2)} ${H.toFixed(2)})" opacity="${z.op==null?0.9:z.op}"/>`;
+    } else g=rect(-W/2,-H/2,W,H,0,'#f1f5f9','#94a3b8',1.2,' stroke-dasharray="6 4"')+text(0,0,'imagen no disponible',10,'#64748b');
+    g+=rect(-W/2,-H/2,W,H,0,'transparent','none',0);
+    if(on){
+      g+=rect(-W/2-3,-H/2-3,W+6,H+6,0,'none','#F5C400',2,' stroke-dasharray="7 4"');
+      if(z.kind!=='padel') [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a,b],i)=>{ g+=`<rect data-pzh="${i}" x="${n1(a*W/2-7)}" y="${n1(b*H/2-7)}" width="14" height="14" fill="#fff" stroke="#F5C400" stroke-width="2"/>`; });
+    }
+    s+=`<g class="pz" data-pid="${esc(z.id)}" transform="translate(${n1(cx)} ${n1(cy)}) rotate(${rot})">${g}</g>`;
+    if(z.nom){ // el nombre derecho, en el medio de una mitad de la cancha (o al centro de la imagen)
+      const a=rot*Math.PI/180, ly=z.kind==='padel'?-H/4:0;
+      lbl+=text(cx-ly*Math.sin(a),cy+ly*Math.cos(a),z.nom,Math.max(10,Math.min(14,SC*0.9)),'#1e3a8a',{w:700});
+    }
+  });
+  return (defs?`<defs>${defs}</defs>`:'')+s+lbl;
+}
 function elemsPlan(P,R,sel,lat){
   let s='';
   (P.elems||[]).filter(e=>deVista(e,lat)).forEach(el=>{
@@ -1220,6 +1263,7 @@ function build(P,opts){
   } else {
     s+=roomPlan(R,opts.bg!==undefined?opts.bg:P.bg,P);
     s+=sectoresPlan(P,R,opts.sel);                // sectores anexos pegados al local
+    s+=piezasPlan(P,R,opts.sel);                  // imágenes sueltas y canchas (debajo de los equipos)
     s+=aberturasPlan(P,R,opts.sel);               // puertas, portones y ventanas sobre las paredes
     s+=ductosPlan(P,R,opts.sel);                  // los ductos van debajo de los equipos
     if(opts.ddraft) s+=ductoSVG(opts.ddraft,R,false,true);
@@ -1322,5 +1366,5 @@ async function toPNG(svg,scale){
   });
 }
 
-G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,recorteKey,recorteDe,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:23};
+G.EsqRender={VW,VH,META,DKIND,WALL_CATS,WALLS,isExternal,isInFlow,onWall,suelto,layout,unitPos,bgRect,pathLen,pointAt,projOnPath,altoEquipo,altDefault,secDims,conDucto,wallName,corteDe,latPos,latEnd,vistaKey,recorteKey,piezaDims,piezaBox,recorteDe,largoCorte,latEje,dirEje,bgLatDe,ductoPlanDe,hDuctoDef,codigos,sectorEn,paredesSectores,AB_ANCHO,otraLat,otraNivelDef,build,imagenModo,imagenSVG,toPNG,version:24};
 })(window);

@@ -6,7 +6,7 @@
 <title>Cotizador Simple Clima v4</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="esquema-render.js?v=23"></script>
+<script src="esquema-render.js?v=24"></script>
 <style>
 :root{
   --v:#5188B8;--n:#2A4763;--go:#33557A;--gc:#F4F7FA;
@@ -1833,12 +1833,20 @@ function _bgSubidos(){ try{ return new Set(JSON.parse(localStorage.getItem('sc_b
 function _bgMarcar(k){ try{ const s=[..._bgSubidos()]; if(!s.includes(k)){ s.push(k); localStorage.setItem('sc_bg_up',JSON.stringify(s.slice(-300))); } }catch(e){} }
 // Fondos de un esquema: el plano de la planta (bg) y el corte de la vista lateral (bgLat)
 const BG_KEYS=['bg','bgLat'];
-const _bgsDe=it=>BG_KEYS.map(k=>it.proj&&it.proj[k]).filter(Boolean);
+// + las imágenes sueltas (P.piezas): una por clave (las copias comparten la imagen)
+const _bgsDe=it=>{
+  const p=it.proj; if(!p) return [];
+  const out=BG_KEYS.map(k=>p[k]).filter(Boolean), ya=new Set();
+  (Array.isArray(p.piezas)?p.piezas:[]).forEach(z=>{ if(z&&z.key&&!ya.has(z.key)){ ya.add(z.key); out.push({key:z.key,url:z.url,w:z.pw,h:z.ph}); } });
+  return out;
+};
 // Copia del esquema sin las imágenes de fondo (queda la clave para bajarlas de la nube). cond(clave): cuáles sacar
 function _sinBgUrl(it,cond){
   if(!it.proj) return it;
   let p=it.proj, ch=false;
   BG_KEYS.forEach(k=>{ const b=p[k]; if(b&&b.url&&(!cond||cond(b.key))){ p={...p,[k]:{...b,url:''}}; ch=true; } });
+  if(Array.isArray(p.piezas)&&p.piezas.some(z=>z&&z.url&&z.key&&(!cond||cond(z.key)))){
+    p={...p,piezas:p.piezas.map(z=>z&&z.url&&z.key&&(!cond||cond(z.key))?{...z,url:''}:z)}; ch=true; }
   return ch?{...it,proj:p}:it;
 }
 // Baja de la nube los planos de fondo que falten
@@ -1851,6 +1859,16 @@ async function _traerFondos(list){
       if(d.exists&&d.data().url){ it.proj={...it.proj, [k]:{...b, url:d.data().url}}; _bgMarcar(b.key); }
     }catch(e){ console.warn('[Esquema] No se pudo bajar el plano de fondo:',e.message); }
   }
+  // imágenes sueltas: una bajada por clave, para todas sus copias
+  for(const it of list||[]){
+    const pz=it.proj&&Array.isArray(it.proj.piezas)?it.proj.piezas:null; if(!pz) continue;
+    for(const k of [...new Set(pz.filter(z=>z&&z.key&&!z.url).map(z=>z.key))]){
+      try{
+        const d=await _db.collection(BG_COL).doc(k).get();
+        if(d.exists&&d.data().url){ const u=d.data().url; it.proj={...it.proj, piezas:it.proj.piezas.map(z=>z&&z.key===k?{...z,url:u}:z)}; _bgMarcar(k); }
+      }catch(e){ console.warn('[Esquema] No se pudo bajar una imagen del esquema:',e.message); }
+    }
+  }
 }
 // Une lo que hay en esta PC (con imágenes) con los esquemas de la nube (sin imagen).
 function _mergeEsq(local, nube){
@@ -1861,6 +1879,8 @@ function _mergeEsq(local, nube){
       if(n.proj){
         let p=n.proj;   // si esta PC ya tiene la imagen del mismo fondo, se usa esa
         BG_KEYS.forEach(k=>{ const lb=l.proj&&l.proj[k]; if(lb&&lb.url&&p[k]&&p[k].key===lb.key) p={...p,[k]:{...p[k],url:lb.url}}; });
+        const lpz=(l.proj&&Array.isArray(l.proj.piezas))?l.proj.piezas:[];
+        if(Array.isArray(p.piezas)) p={...p,piezas:p.piezas.map(z=>{ if(!z||z.url||!z.key) return z; const m=lpz.find(q=>q&&q.key===z.key&&q.url); return m?{...z,url:m.url}:z; })};
         l.proj=p;
       }
       if(n.caption!=null&&!l.caption) l.caption=n.caption;
@@ -2804,7 +2824,7 @@ function _ambDeEsq(it){
   return (S.ambientes||[]).findIndex((a,i)=>_ambNom(i)===(p.amb||''));
 }
 // Copia liviana de un esquema para dibujarlo dentro de otro (sin fondos ni su propia otra planta)
-function _projLiviano(p){ const q={...p}; delete q.bg; delete q.bgLat; delete q.otraPlanta; return q; }
+function _projLiviano(p){ const q={...p}; delete q.bg; delete q.bgLat; delete q.otraPlanta; delete q.piezas; return q; }
 // Los esquemas que suman otra planta en el corte se actualizan con lo último de esa planta (y se redibujan)
 function _syncOtras(){
   (S.esqUrls||[]).forEach(it=>{
