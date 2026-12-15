@@ -5,6 +5,20 @@ Formato: costo (unitario distribuidor) / precio (sugerido venta).
 
 ---
 
+## 2026-12-15 — Alta conductos por metro para Siroco
+
+Van por medida (ancho x alto, editable en pantalla) y no por diámetro: la boca del Siroco es rectangular.
+
+| Ítem | Costo | Precio x metro | Origen |
+|---|---|---|---|
+| Conducto ROTO 155 Siroco, 600x600 mm | sin dato | 426 | Cotización Ecoaires C-260119 (cód. 10600155) |
+| Conducto ROTO 85 Siroco, 600x600 mm | sin dato | sin dato | Falta precio |
+| Conducto ROTO 115 Siroco, 800x800 mm | sin dato | sin dato | Falta precio |
+
+Medidas del 85 y 115: primer tramo del dibujo del manual de fábrica (ilustrativo, no es dimensionamiento).
+
+---
+
 ## 2026-11-22 — Lista Ecoaires SETIEMBRE 2026 "NEW" (altas)
 
 Fuente: `Listas de precios/Simple Clima Lista de precios Setiembre 2026 NEW Distribuidor.pdf`.

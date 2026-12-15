@@ -2056,7 +2056,20 @@ const ACC_BASE = [
   {id:'acc_est150',n:'Estructura anclaje ROTO 150 Techo (base+adaptador)', optional:true, forEquip:'roto150techo',   c:0, p:550},
   {id:'acc_est110',n:'Estructura anclaje ROTO 110 Techo (base+adaptador)', optional:true, forEquip:'roto110techo220', c:0, p:400},
   {id:'acc_est90', n:'Estructura anclaje ROTO 90 Techo (base+adaptador)',  optional:true, forEquip:'roto90techo',     c:0, p:250},
+  // Conductos Siroco: boca rectangular, van por medida (ancho x alto) y no por diámetro. La medida se edita en pantalla.
+  // 155: USD 426/m, precio de la cotización Ecoaires C-260119. 85 y 115: sin precio de referencia, se carga a mano.
+  // Medidas por defecto de 85 y 115: primer tramo del dibujo del manual de fábrica (ilustrativo, no es dimensionamiento).
+  {id:'acc_ducs85', nt:'ROTO 85 Siroco',  med:'600x600', cat:'si', optional:true, forEquip:['roto85_220'], c:0, p:0},
+  {id:'acc_ducs115',nt:'ROTO 115 Siroco', med:'800x800', cat:'si', optional:true, forEquip:['roto115'],    c:0, p:0},
+  {id:'acc_ducs155',nt:'ROTO 155 Siroco', med:'600x600', cat:'si', optional:true, forEquip:['roto155_75_220','roto155_75_380','roto155_125'], c:0, p:426},
 ];
+// Nombre de los conductos por medida: se rearma cuando cambia la medida
+function setMedDucto(id,val){
+  const a=ACC_BASE.find(x=>x.id===id);if(!a)return;
+  a.med=String(val).replace(/[<>&"']/g,'').trim();
+  a.n='Conducto '+(a.med?a.med+' mm ':'')+'x metro ('+a.nt+')';
+}
+ACC_BASE.filter(a=>a.med).forEach(a=>setMedDucto(a.id,a.med));
 
 // Precios editables en memoria
 let PRICES = {};
@@ -2680,17 +2693,19 @@ function eqRow(eq,tipo,cls='',tag=''){return`
 function renderTab(cat){
   const eqs=EQI_BASE[cat].filter(e=>!e.vent);
   let html=eqs.map(eq=>eqRow(eq,'i')).join('');
-  // Accesorios opcionales sólo en tab de techo
-  if(cat==='tc'){
-    const opts=ACC_BASE.filter(a=>a.optional);
+  // Accesorios opcionales: techo y Siroco
+  if(cat==='tc'||cat==='si'){
+    const opts=ACC_BASE.filter(a=>a.optional&&(a.cat||'tc')===cat);
     if(opts.length){
       html+=`<div style="margin-top:14px;border-top:1px solid #eee;padding-top:10px;">
         <div style="font-size:11px;font-weight:700;color:#666;margin-bottom:8px;letter-spacing:.5px;">ACCESORIOS OPCIONALES</div>`;
       html+=opts.map(a=>`
         <div class="eql" style="background:#fafafa;">
           <div>
-            <div class="en" style="font-size:13px;">${a.n}</div>
+            <div class="en" style="font-size:13px;">${a.med!==undefined?'Conducto x metro ('+a.nt+')':a.n}</div>
             <div style="display:flex;gap:8px;margin-top:4px;align-items:center;flex-wrap:wrap;">
+              ${a.med!==undefined?`<span style="font-size:10px;color:#aaa;">Medida mm:</span>
+              <input type="text" value="${a.med}" title="Ancho x alto del conducto" style="width:90px;padding:3px 6px;font-size:12px;border-radius:4px;border:1.5px solid #ddd;font-family:var(--f);" oninput="setMedDucto('${a.id}',this.value);calcEco();">`:''}
               <span style="font-size:10px;color:#aaa;">Precio:</span>
               <input type="number" id="pe_${a.id}" value="${a.p}" class="edit-precio" style="width:90px;padding:3px 6px;font-size:12px;border-radius:4px;border:1.5px solid #e8d870;font-family:var(--f);font-weight:700;" oninput="setP('${a.id}','p',this.value);calcEco();">
               <span style="font-size:10px;color:#bbb;">Costo:</span>
@@ -3489,7 +3504,7 @@ function renderPpto(){
       EXT_BASE.forEach(e=>{const q=qe[e.id]||0;if(q>0){const pp=getP(e.id,'p');const s=q*pp;vOp+=s;rowsOp.push(`<tr><td>${e.n} <span style="color:#aaa;font-size:10px;">${e.t}</span></td><td style="text-align:center;">${q}</td><td style="text-align:right;">${sym} ${fv(pp)}</td><td style="text-align:right;">${sym} ${fv(s)}</td></tr>`);}});
       if(multiOp){
         EQI_BASE.tc.forEach(eq=>{if(!eq.companion)return;const q=qi[eq.id]||0;if(q<=0)return;const acc=ACC_BASE.find(a=>a.id===eq.companion);if(!acc)return;const pp=getP(eq.companion,'p');const s=q*pp;vOp+=s;rowsOp.push(`<tr><td>${acc.n} <span style="color:#aaa;font-size:10px;">(incl. c/ equipo de techo)</span></td><td style="text-align:center;">${q}</td><td style="text-align:right;">${sym} ${fv(pp)}</td><td style="text-align:right;">${sym} ${fv(s)}</td></tr>`);});
-        ACC_BASE.filter(a=>a.optional&&a.forEquip&&(S.qa[a.id]||0)>0).forEach(a=>{if(!(qi[a.forEquip]||0))return;const q=S.qa[a.id];const pp=getP(a.id,'p');const s=q*pp;vOp+=s;rowsOp.push(`<tr><td>${a.n}</td><td style="text-align:center;">${q}</td><td style="text-align:right;">${sym} ${fv(pp)}</td><td style="text-align:right;">${sym} ${fv(s)}</td></tr>`);});
+        ACC_BASE.filter(a=>a.optional&&a.forEquip&&(S.qa[a.id]||0)>0).forEach(a=>{if(![].concat(a.forEquip).some(id=>(qi[id]||0)>0))return;const q=S.qa[a.id];const pp=getP(a.id,'p');const s=q*pp;vOp+=s;rowsOp.push(`<tr><td>${a.n}</td><td style="text-align:center;">${q}</td><td style="text-align:right;">${sym} ${fv(pp)}</td><td style="text-align:right;">${sym} ${fv(s)}</td></tr>`);});
         let qIop=0;allEqs().forEach(e=>{qIop+=(qi[e.id]||0);});
         let qEop=0;EXT_BASE.forEach(e=>{qEop+=(qe[e.id]||0);});
         if(qIop>0&&moIny){const s=qIop*moIV;vOp+=s;rowsOp.push(`<tr><td>Instalación Equipo Inyector - M.O. Básica</td><td style="text-align:center;">${qIop}</td><td style="text-align:right;">${sym} ${fv(moIV)}</td><td style="text-align:right;">${sym} ${fv(s)}</td></tr>`);}
