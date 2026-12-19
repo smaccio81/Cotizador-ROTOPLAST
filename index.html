@@ -1583,6 +1583,7 @@ button.ini-card:hover{border-color:var(--v);box-shadow:0 2px 8px rgba(81,136,184
         <label class="adj-fichas" title="Agrega al final del PDF compartido una hoja con el flyer de cada equipo cotizado"><input type="checkbox" id="adj_fichas_al"> Adjuntar flyers</label>
         <button class="btn btn-wa" onclick="alqWhatsApp()">💬 Texto WhatsApp</button>
         <button class="btn btn-o" onclick="alqCopiarWapp(this)">📋 Copiar texto</button>
+        <button class="btn btn-o" onclick="alqPasarCRM()" title="Copia el alquiler para pegarlo en el CRM: Alquileres → Pegar del presupuestador">🚚 Pasar al CRM</button>
       </div>
       <div class="ppto-wrap"><div class="pp" id="al_page"></div></div>
     </div>
@@ -5102,7 +5103,7 @@ async function importFromCRMText(txt){
 }
 
 </script>
-<script src="alquiler.js?v=2"></script>
+<script src="alquiler.js?v=3"></script>
 <script src="inicio.js?v=2"></script>
 <script src="fichas-datos.js?v=1"></script>
 <script src="fichas.js?v=1"></script>

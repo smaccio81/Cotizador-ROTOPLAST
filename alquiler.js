@@ -330,4 +330,37 @@ function alqCopiarWapp(btn){
   const t=alqTextoWapp(),ok=()=>{const o=btn.innerHTML;btn.innerHTML='✓ Copiado';setTimeout(()=>btn.innerHTML=o,1800);};
   navigator.clipboard.writeText(t).then(ok).catch(()=>{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();ok();});
 }
+// --- pasar al CRM (Seguimiento Rotoplast → 🚚 Alquileres → Pegar del presupuestador) ---
+// Formato "alquiler-v1": ver PARA_CODE_presupuesto-alquiler-crm.md
+function alqDatosCRM(){
+  const rows=_alqItemsCalc(),T=_alqTotales(rows),g=id=>(document.getElementById(id)?.value||'').trim();
+  const empresa=_alqVal('al_cliente'),desde=_alqVal('al_fecha');
+  // Retiro tentativo: fecha del evento + los días del renglón más largo
+  let hasta='';
+  if(desde){const d=new Date(desde+'T00:00:00');d.setDate(d.getDate()+Math.max(1,...rows.map(r=>r.it.dias))-1);
+    hasta=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+  const eq={};rows.forEach(r=>{eq[r.e.n]=(eq[r.e.n]||0)+r.it.qty;});
+  // Contacto y teléfono: solo si el cliente cargado desde "Clientes" es el mismo de este alquiler
+  const k=s=>s.toLowerCase(),mismo=empresa&&[g('cl_n'),g('cl_persona')].some(v=>v&&k(v)===k(empresa));
+  const notas=[['Evento',_alqVal('al_evento')],['Lugar',_alqVal('al_lugar')],['Horario',_alqVal('al_horario')]].filter(x=>x[1]).map(x=>x.join(': '))
+    .concat(_alqVal('al_obs')||[],S.alq.iva?'Monto con IVA '+ALQ_IVA+'%':'Monto neto, sin IVA').join(' · ');
+  const d={simpleclima:'alquiler-v1'};
+  if(_alqVal('al_nro'))d.presuId=_alqVal('al_nro');
+  d.empresa=empresa;
+  if(mismo&&g('cl_persona'))d.nombre=g('cl_persona');
+  if(mismo&&g('cl_tel').replace(/\D/g,''))d.tel=g('cl_tel').replace(/\D/g,'');
+  d.desde=desde;d.hasta=hasta;
+  d.equipos=Object.entries(eq).map(([equipo,cant])=>({equipo,cant}));
+  d.monto=Math.round(T.final);
+  d.notas=notas;
+  return d;
+}
+function alqPasarCRM(){
+  if(!_alqItemsCalc().length){alert('Agregá al menos un equipo');return;}
+  if(!_alqVal('al_cliente')){alert('Cargá el cliente antes de pasarlo al CRM');return;}
+  const d=alqDatosCRM(),t=JSON.stringify(d,null,2);
+  const ok=()=>showToast('Copiado — en el CRM: 🚚 Alquileres → Pegar del presupuestador'+(d.presuId?'':' (sin N°: guardalo antes para que no se duplique)'));
+  const fb=()=>{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();ok();};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok).catch(fb);else fb();
+}
 alqLoadCfg();
