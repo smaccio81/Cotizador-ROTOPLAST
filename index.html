@@ -1491,6 +1491,15 @@ button.ini-card:hover{border-color:var(--v);box-shadow:0 2px 8px rgba(81,136,184
           <span id="pt_desc_label" style="font-size:11px;color:#aaa;">% sobre total</span>
         </div>
       </div>
+      <div class="comrow" style="background:#f3fbf5;border-color:#bfe3c8;margin-top:6px;">
+        <label><input type="checkbox" id="pt_chk_fin" onchange="togFinPt()">Ofrecer precio de lista en cuotas <span style="font-size:10px;color:#aaa;font-weight:400;">(el presupuesto muestra lista, cuotas y descuento por contado)</span></label>
+        <div class="cpct" id="pt_fin_box" style="display:none;flex-wrap:wrap;gap:8px;align-items:center;">
+          <span>Lista +</span><input type="number" id="pt_fin_rec" value="12" min="0" oninput="calcEcoPt()"><span>%</span>
+          <span style="margin-left:8px;">Cuotas</span><input type="number" id="pt_fin_cuo" value="3" min="1" step="1" oninput="calcEcoPt()">
+          <span style="margin-left:8px;">Descuento contado</span><input type="number" id="pt_fin_dc" value="10" min="0" max="100" oninput="calcEcoPt()"><span>%</span>
+        </div>
+        <div id="pt_fin_res" style="display:none;font-size:11px;color:#333;margin-top:8px;line-height:1.7;"></div>
+      </div>
       <div class="comrow" style="background:#f0f4ff;border-color:#bfdbfe;margin-top:6px;">
         <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
           <label><input type="checkbox" id="pt_chk_iva" onchange="S.iva=this.checked;calcEcoPt();">Incluir IVA 10,5%</label>
@@ -3837,9 +3846,22 @@ function togDescPt(){
   document.getElementById('pt_desc_c').style.display=chk?'block':'none';
   calcEcoPt();
 }
+// Precio de lista en cuotas (portátil): la lista es el precio del cotizador + recargo;
+// el contado es la lista con descuento. k multiplica los precios que ve el cliente.
+function ptFin(){
+  const g=id=>document.getElementById(id),on=!!g('pt_chk_fin')?.checked;
+  const rec=Math.max(0,parseFloat(g('pt_fin_rec')?.value)||0),n=Math.max(1,parseInt(g('pt_fin_cuo')?.value)||1);
+  const dc=Math.min(100,Math.max(0,parseFloat(g('pt_fin_dc')?.value)||0));
+  return {on,rec,n,dc:on?dc:0,k:on?1+rec/100:1};
+}
+function togFinPt(){
+  document.getElementById('pt_fin_box').style.display=document.getElementById('pt_chk_fin').checked?'flex':'none';
+  calcEcoPt();
+}
 function calcEcoPt(){
   let c=0,v=0;
   EQI_BASE.po.forEach(e=>{const q=QP[e.id]||0;if(q>0){c+=q*e.c;v+=q*(QP['pe_'+e.id]||e.p);}});
+  const fin=ptFin();v*=fin.k;
   const chkCom=document.getElementById('pt_chk').checked;
   const pct=parseFloat(document.getElementById('pt_pct').value)||0;
   const com=chkCom?v*pct/100:0;
@@ -3857,6 +3879,16 @@ function calcEcoPt(){
   document.getElementById('pt_v').textContent=f(vNeta);
   if(chkCom)document.getElementById('pt_com_v').textContent=f(com);
   if(chkDesc)document.getElementById('pt_desc_v').textContent=f(desc);
+  const fr=document.getElementById('pt_fin_res');
+  if(fr){
+    if(fin.on&&v>0){
+      const cont=vNeta*(1-fin.dc/100),gan=x=>x-c-(chkCom?x*pct/100:0),bajo=fin.k*(1-fin.dc/100)<1;
+      fr.innerHTML=`<b>Lista en ${fin.n} cuota${fin.n>1?'s':''}:</b> ${f(vNeta)} (${fin.n} de ${f(vNeta/fin.n)}) · ganancia ${f(gan(vNeta))}<br>
+        <b>Contado −${fin.dc}%:</b> ${f(cont)} · ganancia ${f(gan(cont))}<br><span style="color:#888;">Valores sin IVA${chkCom?', ganancia ya sin la comisión':''}.</span>`
+        +(bajo?`<br><span style="color:#b45309;font-weight:700;">⚠️ Con ese descuento el contado queda por debajo de tu precio actual (${f(vNeta/fin.k)}).</span>`:'');
+      fr.style.display='block';
+    } else fr.style.display='none';
+  }
   // Store for ppto
   QP._desc=desc;QP._com=com;QP._chkDesc=chkDesc;
 }
@@ -4183,7 +4215,9 @@ function genPptoPt(){
   const chkCom=document.getElementById('pt_chk').checked;
   const pct=parseFloat(document.getElementById('pt_pct').value)||0;
   const eqsSel=EQI_BASE.po.filter(e=>(QP[e.id]||0)>0);
+  const fin=ptFin();
   let venta=0;eqsSel.forEach(e=>{venta+=(QP[e.id]||0)*(QP['pe_'+e.id]||e.p);});
+  venta*=fin.k;
   const com=chkCom?venta*pct/100:0;
   const desc=QP._desc||0;
   const chkDesc=QP._chkDesc||false;
@@ -4233,8 +4267,8 @@ function genPptoPt(){
 
   // Tabla resumen
   h+=`<div class="pp-sec">Detalle del Presupuesto</div>
-    <table class="pp-tabla"><thead><tr><th>Producto</th><th style="text-align:center;">Cant.</th><th style="text-align:right;">Precio Unit.</th><th style="text-align:right;">Subtotal</th></tr></thead><tbody>`;
-  eqsSel.forEach(e=>{const q=QP[e.id];const pp=QP['pe_'+e.id]||e.p;const s=q*pp;h+=`<tr><td>${e.n} <span style="color:#aaa;font-size:10px;">${e.t}</span></td><td style="text-align:center;">${q}</td><td style="text-align:right;">${ptSym} ${ptFv(pp)}</td><td style="text-align:right;">${ptSym} ${ptFv(s)}</td></tr>`;});
+    <table class="pp-tabla"><thead><tr><th>Producto</th><th style="text-align:center;">Cant.</th><th style="text-align:right;">${fin.on?'Precio de lista':'Precio Unit.'}</th><th style="text-align:right;">Subtotal</th></tr></thead><tbody>`;
+  eqsSel.forEach(e=>{const q=QP[e.id];const pp=(QP['pe_'+e.id]||e.p)*fin.k;const s=q*pp;h+=`<tr><td>${e.n} <span style="color:#aaa;font-size:10px;">${e.t}</span></td><td style="text-align:center;">${q}</td><td style="text-align:right;">${ptSym} ${ptFv(pp)}</td><td style="text-align:right;">${ptSym} ${ptFv(s)}</td></tr>`;});
   // Items libres
   (S.itemsLibres||[]).forEach(it=>{if(!it.desc||!(it.qty>0))return;const s=it.qty*it.precio;h+=`<tr><td>${it.desc}</td><td style="text-align:center;">${it.qty}</td><td style="text-align:right;">${ptSym} ${ptFv(it.precio)}</td><td style="text-align:right;">${ptSym} ${ptFv(s)}</td></tr>`;});
   if(chkDesc&&desc>0){
@@ -4248,7 +4282,15 @@ function genPptoPt(){
     h+=`<tr><td colspan="3" style="text-align:right;font-weight:600;color:#b45309;">SUBTOTAL</td><td style="text-align:right;font-weight:600;color:#b45309;">${ptSym} ${ptFv(total)}</td></tr>`;
     h+=`<tr class="pp-iva-row"><td colspan="3" style="text-align:right;">IVA 10,5%</td><td style="text-align:right;">${ptSym} ${ptFv(ptIvaAmt)}</td></tr>`;
   }
-  h+=`<tr class="tot"><td colspan="3">TOTAL${S.iva?' + IVA':''}</td><td style="text-align:right;">${ptSym} ${ptFv(ptTotalFinal)}</td></tr></tbody></table>`;
+  h+=`<tr class="tot"><td colspan="3">TOTAL${fin.on?' DE LISTA':''}${S.iva?' + IVA':''}</td><td style="text-align:right;">${ptSym} ${ptFv(ptTotalFinal)}</td></tr></tbody></table>`;
+  const ptCont=ptTotalFinal*(1-fin.dc/100);
+  if(fin.on){
+    h+=`<div class="pp-sec">Formas de Pago</div>
+    <table class="pp-tabla"><tbody>
+      <tr><td><strong>${fin.n} cuota${fin.n>1?'s':''}</strong> — precio de lista</td><td style="text-align:right;">${fin.n} × ${ptSym} ${ptFv(ptTotalFinal/fin.n)}</td><td style="text-align:right;width:130px;font-weight:700;">${ptSym} ${ptFv(ptTotalFinal)}</td></tr>
+      ${fin.dc>0?`<tr><td><strong>Contado</strong> — ${String(fin.dc).replace('.',',')}% de descuento</td><td style="text-align:right;color:#16a34a;">Ahorra ${ptSym} ${ptFv(ptTotalFinal-ptCont)}</td><td style="text-align:right;font-weight:700;">${ptSym} ${ptFv(ptCont)}</td></tr>`:''}
+    </tbody></table>`;
+  }
   if(ptArs){
     h+=`<p class="pp-nota">Valores en Pesos Argentinos. Cotización USD billete venta BNA: $${ptCotiz.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})}${S.iva?' · Incluye IVA 10,5%.':' · No incluye IVA 10,5%.'}</p>`;
   }else{
@@ -4267,7 +4309,7 @@ function genPptoPt(){
   }
 
   h+=`<div class="pp-conds">
-    <div class="pp-cond"><h4>Condiciones de Pago</h4><p>50% Anticipo · 50% contra entrega.<br><strong>Validez:</strong> 15 días hábiles.<br><strong>Plazo de entrega:</strong> 45 días hábiles.</p></div>
+    <div class="pp-cond"><h4>Condiciones de Pago</h4><p>${fin.on?`${fin.n} cuota${fin.n>1?'s':''} a precio de lista${fin.dc>0?`, o contado con ${String(fin.dc).replace('.',',')}% de descuento`:''}.`:'50% Anticipo · 50% contra entrega.'}<br><strong>Validez:</strong> 15 días hábiles.<br><strong>Plazo de entrega:</strong> 45 días hábiles.</p></div>
     <div class="pp-cond"><h4>Garantía</h4><p>1 año contra defectos de fabricación, con instalación y mantenimiento correctos.</p></div>
   </div>`;
 
@@ -4298,7 +4340,7 @@ function _collectForm(){
     'op_agua','agua_lh','agua_horas',
     'op_gar','gar_equipos','gar_inst','gar_validez','pago_modo','pago_ant_pct','pago_cheques','pago_dias',
     'op_mant','mant_texto',
-    'pt_n','pt_f','pt_l','pt_r','pt_chk','pt_pct','pt_chk_desc','pt_desc_tipo','pt_desc_val',
+    'pt_n','pt_f','pt_l','pt_r','pt_chk','pt_pct','pt_chk_desc','pt_desc_tipo','pt_desc_val','pt_chk_fin','pt_fin_rec','pt_fin_cuo','pt_fin_dc',
     'al_cliente','al_evento','al_lugar','al_fecha','al_horario','al_nro','al_obs'];
   const fd={};ids.forEach(id=>{const el=document.getElementById(id);if(!el)return;fd[id]=(el.type==='checkbox')?el.checked:el.value;});return fd;
 }
@@ -4315,7 +4357,7 @@ function _applyForm(fd){
   if(g('op_mant'))g('mant_panel').style.display=g('op_mant').checked?'block':'none';
   if(g('pago_modo'))togglePagoModo();
   if(g('chk_com'))g('com_box').style.display=g('chk_com').checked?'flex':'none';
-  togDesc&&togDesc();togComPt&&togComPt();togDescPt&&togDescPt();
+  togDesc&&togDesc();togComPt&&togComPt();togDescPt&&togDescPt();togFinPt&&togFinPt();
 }
 // Guardar: si el presupuesto ya está guardado (o se abrió de la lista), se elige entre
 // actualizar ese mismo o guardar uno nuevo a partir de este (con número nuevo).
