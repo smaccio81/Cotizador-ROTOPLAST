@@ -1492,11 +1492,17 @@ button.ini-card:hover{border-color:var(--v);box-shadow:0 2px 8px rgba(81,136,184
         </div>
       </div>
       <div class="comrow" style="background:#f3fbf5;border-color:#bfe3c8;margin-top:6px;">
-        <label><input type="checkbox" id="pt_chk_fin" onchange="togFinPt()">Ofrecer precio de lista en cuotas <span style="font-size:10px;color:#aaa;font-weight:400;">(el presupuesto muestra solo el precio de lista y las cuotas)</span></label>
-        <div class="cpct" id="pt_fin_box" style="display:none;flex-wrap:wrap;gap:8px;align-items:center;">
-          <span>Lista +</span><input type="number" id="pt_fin_rec" value="12" min="0" oninput="calcEcoPt()"><span>%</span>
-          <span style="margin-left:8px;">Cuotas</span><input type="number" id="pt_fin_cuo" value="3" min="1" step="1" oninput="calcEcoPt()">
-          <span style="margin-left:8px;">Descuento contado <span style="font-size:10px;color:#aaa;font-weight:400;">(interno)</span></span><input type="number" id="pt_fin_dc" value="10" min="0" max="100" oninput="calcEcoPt()"><span>%</span>
+        <input type="checkbox" id="pt_chk_fin" style="display:none;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <span style="font-size:12px;font-weight:700;">Tipo de presupuesto</span>
+          <button type="button" class="btn btn-v" id="pt_fin_b0" style="font-size:11px;padding:6px 12px;" onclick="ptSetFin(false)">Común</button>
+          <button type="button" class="btn btn-o" id="pt_fin_b1" style="font-size:11px;padding:6px 12px;" onclick="ptSetFin(true)">Lista en 3 pagos</button>
+          <span id="pt_fin_hint" style="font-size:10px;color:#888;"></span>
+        </div>
+        <div class="cpct" id="pt_fin_box" style="display:none;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
+          <span>Recargo de lista</span><input type="number" id="pt_fin_rec" value="12" min="0" oninput="calcEcoPt()"><span>%</span>
+          <span style="margin-left:8px;">Pagos</span><input type="number" id="pt_fin_cuo" value="3" min="1" step="1" oninput="calcEcoPt()">
+          <span style="font-size:10px;color:#aaa;">(interno)</span>
         </div>
         <div id="pt_fin_res" style="display:none;font-size:11px;color:#333;margin-top:8px;line-height:1.7;"></div>
       </div>
@@ -3851,11 +3857,38 @@ function togDescPt(){
 function ptFin(){
   const g=id=>document.getElementById(id),on=!!g('pt_chk_fin')?.checked;
   const rec=Math.max(0,parseFloat(g('pt_fin_rec')?.value)||0),n=Math.max(1,parseInt(g('pt_fin_cuo')?.value)||1);
-  const dc=Math.min(100,Math.max(0,parseFloat(g('pt_fin_dc')?.value)||0));
-  return {on,rec,n,dc:on?dc:0,k:on?1+rec/100:1};
+  return {on,rec,n,k:on?1+rec/100:1};
+}
+// Lista en pagos: precio final al cliente, IVA 10,5% siempre incluido. En pesos el unitario se redondea a $1.000.
+function ptFinCalc(fin){
+  const ars=S.ars&&S.cotizBNA>0,cz=ars?S.cotizBNA:1,sym=ars?'$':'USD';
+  const rows=EQI_BASE.po.filter(e=>(QP[e.id]||0)>0).map(e=>{const q=QP[e.id],x=(QP['pe_'+e.id]||e.p)*fin.k*1.105*cz;
+    const u=ars?Math.round(x/1000)*1000:Math.round(x);return {e,q,u,s:q*u};});
+  const desc=Math.round((QP._desc||0)*1.105*cz),tot=rows.reduce((t,r)=>t+r.s,0)-desc;
+  return {rows,desc,tot,cuota:Math.round(tot/fin.n),sym,ars,fmt:v=>sym+' '+Math.round(v).toLocaleString('es-AR')};
+}
+function ptSetFin(on){
+  document.getElementById('pt_chk_fin').checked=on;
+  if(on){
+    // Usuario final: por defecto en pesos (se puede pasar a dólares destildando "Emitir en Pesos")
+    S.ars=true;const a=document.getElementById('pt_chk_ars');if(a)a.checked=true;
+    if(!(S.cotizBNA>0))ptTraerBNA();
+  }
+  togFinPt();
+}
+async function ptTraerBNA(){
+  try{
+    const d=await (await fetch('https://api.bluelytics.com.ar/v2/latest')).json(),val=d?.oficial?.value_sell;
+    if(!val)throw 0;
+    S.cotizBNA=val;['cotiz_bna','pt_cotiz_bna'].forEach(i=>{const e=document.getElementById(i);if(e)e.value=val.toFixed(2);});
+    calcEcoPt();
+  }catch(e){showToast('No pude traer el dólar BNA: cargalo a mano para emitir en pesos');}
 }
 function togFinPt(){
-  document.getElementById('pt_fin_box').style.display=document.getElementById('pt_chk_fin').checked?'flex':'none';
+  const on=document.getElementById('pt_chk_fin').checked;
+  document.getElementById('pt_fin_box').style.display=on?'flex':'none';
+  document.getElementById('pt_fin_b0').className='btn '+(on?'btn-o':'btn-v');
+  document.getElementById('pt_fin_b1').className='btn '+(on?'btn-v':'btn-o');
   calcEcoPt();
 }
 function calcEcoPt(){
@@ -3875,6 +3908,8 @@ function calcEcoPt(){
     document.getElementById('pt_desc_label').textContent=dtipo==='pct'?`% sobre total (USD ${fn(desc)})`:'USD fijo';
   }
   const vNeta=v-desc;
+  const fh=document.getElementById('pt_fin_hint');
+  if(fh)fh.textContent=fin.on?'Precio final con IVA incluido. Pesos o dólares: tilde "Emitir en Pesos".':'Precio neto + IVA, como siempre.';
   document.getElementById('pt_c').textContent=f(c);
   document.getElementById('pt_v').textContent=f(vNeta);
   if(chkCom)document.getElementById('pt_com_v').textContent=f(com);
@@ -3882,10 +3917,10 @@ function calcEcoPt(){
   const fr=document.getElementById('pt_fin_res');
   if(fr){
     if(fin.on&&v>0){
-      const cont=vNeta*(1-fin.dc/100),gan=x=>x-c-(chkCom?x*pct/100:0),bajo=fin.k*(1-fin.dc/100)<1;
-      fr.innerHTML=`<b>Lista en ${fin.n} cuota${fin.n>1?'s':''}:</b> ${f(vNeta)} (${fin.n} de ${f(vNeta/fin.n)}) · ganancia ${f(gan(vNeta))}<br>
-        <b>Contado −${fin.dc}% (de palabra, no sale en el presupuesto):</b> ${f(cont)} · ganancia ${f(gan(cont))}<br><span style="color:#888;">Valores sin IVA${chkCom?', ganancia ya sin la comisión':''}.</span>`
-        +(bajo?`<br><span style="color:#b45309;font-weight:700;">⚠️ Con ese descuento el contado queda por debajo de tu precio actual (${f(vNeta/fin.k)}).</span>`:'');
+      const F=ptFinCalc(fin),gan=vNeta-c-com;
+      fr.innerHTML=`<b>El cliente ve:</b> ${F.fmt(F.tot)} final, IVA incluido · ${fin.n} pago${fin.n>1?'s':''} de ${F.fmt(F.cuota)}<br>
+        <b>Para vos:</b> neto ${f(vNeta)} · ganancia ${f(gan)}${chkCom?' (ya sin la comisión)':''}`
+        +(S.ars&&!(S.cotizBNA>0)?`<br><span style="color:#b45309;font-weight:700;">⚠️ Falta la cotización BNA: sale en dólares hasta que la cargues.</span>`:'');
       fr.style.display='block';
     } else fr.style.display='none';
   }
@@ -4238,7 +4273,7 @@ function genPptoPt(){
   const ptSym=ptArs?'$':'USD';
   const ptFv=v=>ptArs?Math.round(v*ptCotiz).toLocaleString('es-AR'):Math.round(v).toLocaleString('es-AR');
 
-  if(ptArs){
+  if(ptArs&&!fin.on){
     const fc=new Date().toLocaleDateString('es-AR');
     h+=`<p class="pp-ars-note">Valores en Pesos Argentinos · Cotización USD billete venta BNA: $${ptCotiz.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})} — ${fc}</p>`;
   }
@@ -4268,16 +4303,22 @@ function genPptoPt(){
   // Tabla resumen
   h+=`<div class="pp-sec">Detalle del Presupuesto</div>
     <table class="pp-tabla"><thead><tr><th>Producto</th><th style="text-align:center;">Cant.</th><th style="text-align:right;">Precio Unit.</th><th style="text-align:right;">Subtotal</th></tr></thead><tbody>`;
-  eqsSel.forEach(e=>{const q=QP[e.id];const pp=(QP['pe_'+e.id]||e.p)*fin.k;const s=q*pp;h+=`<tr><td>${e.n} <span style="color:#aaa;font-size:10px;">${e.t}</span></td><td style="text-align:center;">${q}</td><td style="text-align:right;">${ptSym} ${ptFv(pp)}</td><td style="text-align:right;">${ptSym} ${ptFv(s)}</td></tr>`;});
+  const FL=fin.on?ptFinCalc(fin):null;
+  if(FL)FL.rows.forEach(r=>{h+=`<tr><td>${r.e.n} <span style="color:#aaa;font-size:10px;">${r.e.t}</span></td><td style="text-align:center;">${r.q}</td><td style="text-align:right;">${FL.fmt(r.u)}</td><td style="text-align:right;">${FL.fmt(r.s)}</td></tr>`;});
+  else eqsSel.forEach(e=>{const q=QP[e.id];const pp=(QP['pe_'+e.id]||e.p)*fin.k;const s=q*pp;h+=`<tr><td>${e.n} <span style="color:#aaa;font-size:10px;">${e.t}</span></td><td style="text-align:center;">${q}</td><td style="text-align:right;">${ptSym} ${ptFv(pp)}</td><td style="text-align:right;">${ptSym} ${ptFv(s)}</td></tr>`;});
   // Items libres
   (S.itemsLibres||[]).forEach(it=>{if(!it.desc||!(it.qty>0))return;const s=it.qty*it.precio;h+=`<tr><td>${it.desc}</td><td style="text-align:center;">${it.qty}</td><td style="text-align:right;">${ptSym} ${ptFv(it.precio)}</td><td style="text-align:right;">${ptSym} ${ptFv(s)}</td></tr>`;});
   if(chkDesc&&desc>0){
     const dtipo=document.getElementById('pt_desc_tipo').value;
     const dval=document.getElementById('pt_desc_val').value;
-    h+=`<tr><td style="color:#e74c3c;font-weight:600;">Descuento${dtipo==='pct'?' ('+dval+'%)':' (monto fijo)'}</td><td style="text-align:center;">—</td><td style="text-align:right;">—</td><td style="text-align:right;color:#e74c3c;font-weight:700;">− ${ptSym} ${ptFv(desc)}</td></tr>`;
+    h+=`<tr><td style="color:#e74c3c;font-weight:600;">Descuento${dtipo==='pct'?' ('+dval+'%)':' (monto fijo)'}</td><td style="text-align:center;">—</td><td style="text-align:right;">—</td><td style="text-align:right;color:#e74c3c;font-weight:700;">− ${FL?FL.fmt(FL.desc):ptSym+' '+ptFv(desc)}</td></tr>`;
   }
   const ptIvaAmt=S.iva?total*0.105:0;
   const ptTotalFinal=total+ptIvaAmt;
+  if(FL){
+    h+=`<tr class="tot"><td colspan="3">TOTAL</td><td style="text-align:right;">${FL.fmt(FL.tot)}</td></tr></tbody></table>
+      <p class="pp-nota">Precios finales en ${FL.ars?'Pesos Argentinos':'Dólares Americanos'}, IVA incluido.</p>`;
+  } else {
   if(S.iva){
     h+=`<tr><td colspan="3" style="text-align:right;font-weight:600;color:#b45309;">SUBTOTAL</td><td style="text-align:right;font-weight:600;color:#b45309;">${ptSym} ${ptFv(total)}</td></tr>`;
     h+=`<tr class="pp-iva-row"><td colspan="3" style="text-align:right;">IVA 10,5%</td><td style="text-align:right;">${ptSym} ${ptFv(ptIvaAmt)}</td></tr>`;
@@ -4287,6 +4328,7 @@ function genPptoPt(){
     h+=`<p class="pp-nota">Valores en Pesos Argentinos. Cotización USD billete venta BNA: $${ptCotiz.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})}${S.iva?' · Incluye IVA 10,5%.':' · No incluye IVA 10,5%.'}</p>`;
   }else{
     h+=`<p class="pp-nota">Todos los valores se expresan en Dólares Americanos.${S.iva?' Incluye IVA 10,5%.':' No incluye IVA 10,5%.'}</p>`;
+  }
   }
 
   // Imágenes esquemáticas
@@ -4301,7 +4343,7 @@ function genPptoPt(){
   }
 
   h+=`<div class="pp-conds">
-    <div class="pp-cond"><h4>Condiciones de Pago</h4><p>${fin.on?`${fin.n} cuota${fin.n>1?'s':''} de ${ptSym} ${ptFv(ptTotalFinal/fin.n)}.`:'50% Anticipo · 50% contra entrega.'}<br><strong>Validez:</strong> 15 días hábiles.<br><strong>Plazo de entrega:</strong> 45 días hábiles.</p></div>
+    <div class="pp-cond"><h4>Condiciones de Pago</h4><p>${FL?`${fin.n} pago${fin.n>1?'s':''} de ${FL.fmt(FL.cuota)}.`:'50% Anticipo · 50% contra entrega.'}<br><strong>Validez:</strong> 15 días hábiles.<br><strong>Plazo de entrega:</strong> 45 días hábiles.</p></div>
     <div class="pp-cond"><h4>Garantía</h4><p>1 año contra defectos de fabricación, con instalación y mantenimiento correctos.</p></div>
   </div>`;
 
