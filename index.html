@@ -1492,11 +1492,11 @@ button.ini-card:hover{border-color:var(--v);box-shadow:0 2px 8px rgba(81,136,184
         </div>
       </div>
       <div class="comrow" style="background:#f3fbf5;border-color:#bfe3c8;margin-top:6px;">
-        <label><input type="checkbox" id="pt_chk_fin" onchange="togFinPt()">Ofrecer precio de lista en cuotas <span style="font-size:10px;color:#aaa;font-weight:400;">(el presupuesto muestra lista, cuotas y descuento por contado)</span></label>
+        <label><input type="checkbox" id="pt_chk_fin" onchange="togFinPt()">Ofrecer precio de lista en cuotas <span style="font-size:10px;color:#aaa;font-weight:400;">(el presupuesto muestra solo el precio de lista y las cuotas)</span></label>
         <div class="cpct" id="pt_fin_box" style="display:none;flex-wrap:wrap;gap:8px;align-items:center;">
           <span>Lista +</span><input type="number" id="pt_fin_rec" value="12" min="0" oninput="calcEcoPt()"><span>%</span>
           <span style="margin-left:8px;">Cuotas</span><input type="number" id="pt_fin_cuo" value="3" min="1" step="1" oninput="calcEcoPt()">
-          <span style="margin-left:8px;">Descuento contado</span><input type="number" id="pt_fin_dc" value="10" min="0" max="100" oninput="calcEcoPt()"><span>%</span>
+          <span style="margin-left:8px;">Descuento contado <span style="font-size:10px;color:#aaa;font-weight:400;">(interno)</span></span><input type="number" id="pt_fin_dc" value="10" min="0" max="100" oninput="calcEcoPt()"><span>%</span>
         </div>
         <div id="pt_fin_res" style="display:none;font-size:11px;color:#333;margin-top:8px;line-height:1.7;"></div>
       </div>
@@ -3884,7 +3884,7 @@ function calcEcoPt(){
     if(fin.on&&v>0){
       const cont=vNeta*(1-fin.dc/100),gan=x=>x-c-(chkCom?x*pct/100:0),bajo=fin.k*(1-fin.dc/100)<1;
       fr.innerHTML=`<b>Lista en ${fin.n} cuota${fin.n>1?'s':''}:</b> ${f(vNeta)} (${fin.n} de ${f(vNeta/fin.n)}) · ganancia ${f(gan(vNeta))}<br>
-        <b>Contado −${fin.dc}%:</b> ${f(cont)} · ganancia ${f(gan(cont))}<br><span style="color:#888;">Valores sin IVA${chkCom?', ganancia ya sin la comisión':''}.</span>`
+        <b>Contado −${fin.dc}% (de palabra, no sale en el presupuesto):</b> ${f(cont)} · ganancia ${f(gan(cont))}<br><span style="color:#888;">Valores sin IVA${chkCom?', ganancia ya sin la comisión':''}.</span>`
         +(bajo?`<br><span style="color:#b45309;font-weight:700;">⚠️ Con ese descuento el contado queda por debajo de tu precio actual (${f(vNeta/fin.k)}).</span>`:'');
       fr.style.display='block';
     } else fr.style.display='none';
@@ -4267,7 +4267,7 @@ function genPptoPt(){
 
   // Tabla resumen
   h+=`<div class="pp-sec">Detalle del Presupuesto</div>
-    <table class="pp-tabla"><thead><tr><th>Producto</th><th style="text-align:center;">Cant.</th><th style="text-align:right;">${fin.on?'Precio de lista':'Precio Unit.'}</th><th style="text-align:right;">Subtotal</th></tr></thead><tbody>`;
+    <table class="pp-tabla"><thead><tr><th>Producto</th><th style="text-align:center;">Cant.</th><th style="text-align:right;">Precio Unit.</th><th style="text-align:right;">Subtotal</th></tr></thead><tbody>`;
   eqsSel.forEach(e=>{const q=QP[e.id];const pp=(QP['pe_'+e.id]||e.p)*fin.k;const s=q*pp;h+=`<tr><td>${e.n} <span style="color:#aaa;font-size:10px;">${e.t}</span></td><td style="text-align:center;">${q}</td><td style="text-align:right;">${ptSym} ${ptFv(pp)}</td><td style="text-align:right;">${ptSym} ${ptFv(s)}</td></tr>`;});
   // Items libres
   (S.itemsLibres||[]).forEach(it=>{if(!it.desc||!(it.qty>0))return;const s=it.qty*it.precio;h+=`<tr><td>${it.desc}</td><td style="text-align:center;">${it.qty}</td><td style="text-align:right;">${ptSym} ${ptFv(it.precio)}</td><td style="text-align:right;">${ptSym} ${ptFv(s)}</td></tr>`;});
@@ -4282,15 +4282,7 @@ function genPptoPt(){
     h+=`<tr><td colspan="3" style="text-align:right;font-weight:600;color:#b45309;">SUBTOTAL</td><td style="text-align:right;font-weight:600;color:#b45309;">${ptSym} ${ptFv(total)}</td></tr>`;
     h+=`<tr class="pp-iva-row"><td colspan="3" style="text-align:right;">IVA 10,5%</td><td style="text-align:right;">${ptSym} ${ptFv(ptIvaAmt)}</td></tr>`;
   }
-  h+=`<tr class="tot"><td colspan="3">TOTAL${fin.on?' DE LISTA':''}${S.iva?' + IVA':''}</td><td style="text-align:right;">${ptSym} ${ptFv(ptTotalFinal)}</td></tr></tbody></table>`;
-  const ptCont=ptTotalFinal*(1-fin.dc/100);
-  if(fin.on){
-    h+=`<div class="pp-sec">Formas de Pago</div>
-    <table class="pp-tabla"><tbody>
-      <tr><td><strong>${fin.n} cuota${fin.n>1?'s':''}</strong> — precio de lista</td><td style="text-align:right;">${fin.n} × ${ptSym} ${ptFv(ptTotalFinal/fin.n)}</td><td style="text-align:right;width:130px;font-weight:700;">${ptSym} ${ptFv(ptTotalFinal)}</td></tr>
-      ${fin.dc>0?`<tr><td><strong>Contado</strong> — ${String(fin.dc).replace('.',',')}% de descuento</td><td style="text-align:right;color:#16a34a;">Ahorra ${ptSym} ${ptFv(ptTotalFinal-ptCont)}</td><td style="text-align:right;font-weight:700;">${ptSym} ${ptFv(ptCont)}</td></tr>`:''}
-    </tbody></table>`;
-  }
+  h+=`<tr class="tot"><td colspan="3">TOTAL${S.iva?' + IVA':''}</td><td style="text-align:right;">${ptSym} ${ptFv(ptTotalFinal)}</td></tr></tbody></table>`;
   if(ptArs){
     h+=`<p class="pp-nota">Valores en Pesos Argentinos. Cotización USD billete venta BNA: $${ptCotiz.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})}${S.iva?' · Incluye IVA 10,5%.':' · No incluye IVA 10,5%.'}</p>`;
   }else{
@@ -4309,7 +4301,7 @@ function genPptoPt(){
   }
 
   h+=`<div class="pp-conds">
-    <div class="pp-cond"><h4>Condiciones de Pago</h4><p>${fin.on?`${fin.n} cuota${fin.n>1?'s':''} a precio de lista${fin.dc>0?`, o contado con ${String(fin.dc).replace('.',',')}% de descuento`:''}.`:'50% Anticipo · 50% contra entrega.'}<br><strong>Validez:</strong> 15 días hábiles.<br><strong>Plazo de entrega:</strong> 45 días hábiles.</p></div>
+    <div class="pp-cond"><h4>Condiciones de Pago</h4><p>${fin.on?`${fin.n} cuota${fin.n>1?'s':''} de ${ptSym} ${ptFv(ptTotalFinal/fin.n)}.`:'50% Anticipo · 50% contra entrega.'}<br><strong>Validez:</strong> 15 días hábiles.<br><strong>Plazo de entrega:</strong> 45 días hábiles.</p></div>
     <div class="pp-cond"><h4>Garantía</h4><p>1 año contra defectos de fabricación, con instalación y mantenimiento correctos.</p></div>
   </div>`;
 
